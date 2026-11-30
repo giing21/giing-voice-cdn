@@ -26,7 +26,6 @@ function init(){
       e.rr.disabled=b||isRec||!lastBuf;if(e.tst)e.tst.disabled=b||isRec;
       e.rc.disabled=b&&!isRec;
     }
-    // Fix #6: Hentikan semua audio (sampel Tes, pemutar hasil, dan suara browser) agar tidak tumpang tindih
     function stopAllPlay(){
       if(prevSrc){try{prevSrc.stop();}catch(x){}prevSrc=null;}
       const au=e.out&&e.out.querySelector("audio");
@@ -61,8 +60,12 @@ function init(){
       }
       if(pv&&[...e.vc.options].some(o=>o.value===pv))e.vc.value=pv;
     }
-    function setSrvBadge(d){e.bg.textContent=d&&d.edge?(d.gemini_ready?"Edge + Gemini HD Aktif":"Edge-TTS HD Aktif"):"Siap (Server Standby)";}
+    function setSrvBadge(d){
+      if(navigator.onLine===false){e.bg.textContent="Offline (Mode Lokal)";return;}
+      e.bg.textContent=d&&d.edge?(d.gemini_ready?"Edge + Gemini HD Aktif":"Edge-TTS HD Aktif"):"Siap (Server Standby)";
+    }
     async function ping(force){
+      if(navigator.onLine===false){e.bg.textContent="Offline (Mode Lokal)";return;}
       const c=!force&&ENG.getCachedSrv?ENG.getCachedSrv(e.eu.value):null;
       if(c){setSrvBadge(c);ENG.checkServer(e.eu.value,false).then(d=>{if(d)setSrvBadge(d);});return;}
       e.bg.textContent="Cek Server...";const d=await ENG.checkServer(e.eu.value,!!force);setSrvBadge(d);
@@ -87,7 +90,9 @@ function init(){
       if(upd&&(e.au.checked||e.sy.value!=="auto")){
         e.rt.value=r.rate;e.pt.value=r.pitch;e.pw.value=r.power;e.vb.value=r.vibra;
         if(e.sy.value!=="auto"&&!userTune)e.tn.value=r.tune;
-        syncLabels();if(e.lg.value!==r.lang&&[...e.lg.options].some(o=>o.value===r.lang)){e.lg.value=r.lang;fillV();}
+        syncLabels();
+        // Fix #3: Jangan timpa pilihan "Semua Bahasa" saat pengguna sengaja lintas bahasa
+        if(e.lg.value!=="all"&&e.lg.value!==r.lang&&[...e.lg.options].some(o=>o.value===r.lang)){e.lg.value=r.lang;fillV();}
       }
       return r;
     }
@@ -115,7 +120,7 @@ function init(){
       if(!lastBuf||isBusy||isRec)return;
       stopAllPlay();setLock(true,false);
       try{await outAudio(lastBuf,lbl,lastSrc,false);}
-      catch(err){st.textContent="Gagal proses lokal: "+err.message;UI.setLoad(0,false);}
+      catch(err){autoDl=false;st.textContent="Gagal proses lokal: "+err.message;UI.setLoad(0,false);}
       finally{setLock(false,false);}
     }
 
@@ -130,6 +135,10 @@ function init(){
       if(!e.t.value.trim()){const dr=sessionStorage.getItem(DKEY);if(dr)e.t.value=dr;}
     }catch(x){e.eng.value="edge";fillV();}
     if(VDB)VDB.mountUI(msg=>{prevEd=false;markTxt();runAI(true);renderHist();UI.toast(msg);});
+
+    // Fix #7: Pantau sinyal online/offline otomatis
+    W.addEventListener("offline",()=>{e.bg.textContent="Offline (Mode Lokal)";UI.toast("Koneksi terputus — mode lokal tetap aktif.");});
+    W.addEventListener("online",()=>{UI.toast("Koneksi kembali, mengecek server...");ping(true);});
 
     document.querySelectorAll("#gv-tbar .gv-tbtn").forEach(btn=>{
       btn.onclick=()=>{
@@ -155,17 +164,17 @@ function init(){
       if(isBusy||isRec)return UI.toast("Sedang sibuk...");
       const m=e.eng.value;if(!confirmHeavy(m))return;
       stopAllPlay();
-      const lg=e.lg.value==="all"?"id":e.lg.value,smp=SAMPLES[lg]||SAMPLES.en;
+      const lg=e.lg.value==="all"?"id":e.lg.value,smp=SAMPLES[lg]||SAMPLES.en,rt=+e.rt.value||1,pt=+e.pt.value||1;
       const optEl=e.vc.options[e.vc.selectedIndex],vLbl=optEl?optEl.text:(e.vc.value||"Otomatis");
       const fake={lang:lg,langName:AI.LMAP[lg]||"Indonesia",type:{style:"natural conversational human"},text:smp,segs:[{t:smp,dr:0,dp:0,gap:120}],bSegs:[{t:smp,dr:0,dp:0,gap:120}],isDialog:false};
-      if(m==="browser"){ENG.playBrowser(fake,e.vc.value,+e.rt.value||1,+e.pt.value||1,()=>{},()=>{},err=>UI.toast(err));return;}
+      if(m==="browser"){ENG.playBrowser(fake,e.vc.value,rt,pt,()=>{},()=>{},err=>UI.toast(err));return;}
       setLock(true,true);aCtrl=new AbortController();UI.setLoad(35,true);
       try{
         const c=DSP.getCtx();let b=null;st.textContent="Memuat sampel suara "+vLbl+"...";
-        if(m==="edge")b=await ENG.genEdge(fake,e.vc.value,e.eu.value,+e.rt.value||1,+e.pt.value||1,c,null,false,false,aCtrl.signal);
+        if(m==="edge")b=await ENG.genEdge(fake,e.vc.value,e.eu.value,rt,pt,c,null,false,false,aCtrl.signal);
         else if(m==="gemini")b=await ENG.genGemini(fake,e.vc.value,e.gk.value.trim(),e.eu.value,c,null,aCtrl.signal);
         else if(m==="piper")b=await ENG.genPiper(fake,e.vc.value,c,null,aCtrl.signal);
-        else if(m==="kokoro")b=await ENG.genKokoro(fake,e.vc.value,c,e.gpu.checked,null,aCtrl.signal);
+        else if(m==="kokoro")b=await ENG.genKokoro(fake,e.vc.value,c,e.gpu.checked,null,aCtrl.signal,rt);
         const src=c.createBufferSource();src.buffer=b;src.connect(c.destination);prevSrc=src;src.start(0);
         UI.setLoad(100,false);st.textContent="Sampel suara diputar ("+b.duration.toFixed(1)+" detik).";
       }catch(err){if(err.name!=="AbortError")UI.toast("Tes suara gagal: "+err.message);UI.setLoad(0,false);}
@@ -241,7 +250,7 @@ function init(){
         if(m==="edge")b=await ENG.genEdge(r,e.vc.value,e.eu.value,rt,pt,c,onP,e.cpu.checked,e.nb.checked,aCtrl.signal);
         else if(m==="gemini")b=await ENG.genGemini(r,e.vc.value,e.gk.value.trim(),e.eu.value,c,onP,aCtrl.signal);
         else if(m==="piper")b=await ENG.genPiper(r,e.vc.value,c,onP,aCtrl.signal);
-        else if(m==="kokoro")b=await ENG.genKokoro(r,e.vc.value,c,e.gpu.checked,onP,aCtrl.signal);
+        else if(m==="kokoro")b=await ENG.genKokoro(r,e.vc.value,c,e.gpu.checked,onP,aCtrl.signal,rt);
         await outAudio(b,"Render "+m.toUpperCase(),"tts",true);
       }catch(err){autoDl=false;st.textContent=err.name==="AbortError"?"Render dibatalkan.":"Kendala "+m.toUpperCase()+": "+err.message;UI.setLoad(0,false);}
       finally{aCtrl=null;setLock(false,false);}
