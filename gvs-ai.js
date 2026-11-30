@@ -1,9 +1,9 @@
-  /* === 3I: Database Kosakata Auto-Belajar (W.GVS.vdb) === */
+/* === 3I: Database Kosakata Auto-Belajar + Memori Copilot (W.GVS.vdb) === */
 (function(W){"use strict";
 W.GVS=W.GVS||{};
-const KEY="gvs_vdb1",MAX_W=500;
+const KEY="gvs_vdb1",MAX_W=600;
 const STOP=new Set("yang,dan,di,ke,dari,ini,itu,untuk,dengan,tidak,saya,kamu,kita,mereka,bisa,pada,juga,atau,karena,sudah,belum,ada,akan,jadi,kalau,tapi,sama,lebih,sangat,oleh,dalam,sebagai,adalah,buat,bikin,lagi,mau,aja,aku,gue,gua,dia,nya,apa,siapa,kapan,dimana,kenapa,gimana,bagaimana,semua,banyak,sedikit,hari,waktu,tahun,bulan,orang,kata,teks,suara,the,and,is,are,to,of,in,for,with,you,this,that,have,from,not,can,will".split(","));
-let _ver=1,_rules=null;
+let _ver=1,_rules=null,_validCache=null;
 
 function load(){try{const d=JSON.parse(localStorage.getItem(KEY)||"{}");return d&&d.w?d:{w:{}};}catch(e){return{w:{}};}}
 function save(d){
@@ -13,17 +13,30 @@ function save(d){
       .slice(MAX_W).forEach(k=>delete d.w[k]);
   }
   try{localStorage.setItem(KEY,JSON.stringify(d));}catch(e){}
-  _ver++;_rules=null;
+  _ver++;_rules=null;_validCache=null;
 }
 function esc(s){return s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");}
 function getRules(){
   if(_rules)return _rules;
   const d=load();
-  _rules=Object.keys(d.w).filter(k=>d.w[k]&&d.w[k].s)
+  _rules=Object.keys(d.w).filter(k=>d.w[k]&&d.w[k].s&&!d.w[k].ctx)
     .sort((a,b)=>b.length-a.length)
     .map(k=>[new RegExp("\\b"+esc(k)+"\\b","gi"),d.w[k].s]);
   return _rules;
 }
+function getValidWords(){
+  if(_validCache)return _validCache;
+  const d=load(),out=[];
+  Object.keys(d.w).forEach(k=>{
+    const it=d.w[k];
+    if(!it)return;
+    if(!it.s&&k.length>=3&&/^[a-z]+$/.test(k))out.push(k);
+    if(it.s&&/^[a-z]{3,}$/.test(it.s))out.push(it.s);
+  });
+  _validCache=Array.from(new Set(out));
+  return _validCache;
+}
+function hasWord(w){const d=load();return !!(d.w[w]&&!d.w[w].s&&(d.w[w].c||0)>=2);}
 function applyVocab(c){
   const rs=getRules();if(!rs.length)return{c,f:0};
   let f=0;
@@ -60,17 +73,30 @@ function learnDiff(autoTxt,edTxt,d,dom,lang){
       const tgt=bM.join(" ").replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9]+$/g,"");
       if(src.length>=2&&/[a-z]/.test(src)&&tgt&&src!==tgt.toLowerCase()){
         const prev=d.w[src]||{c:0,d:dom||"normal",l:lang||"id",s:""};
-        prev.c=(prev.c||0)+2;prev.s=tgt;if(dom)prev.d=dom;if(lang)prev.l=lang;
+        prev.c=(prev.c||0)+2;prev.s=tgt;prev.ctx=0;if(dom)prev.d=dom;if(lang)prev.l=lang;
         d.w[src]=prev;taught++;
       }
     }
   }
   return taught;
 }
-function learn(raw,autoPrv,edPrv,dom,lang){
-  if(!raw||!raw.trim())return{added:0,taught:0};
-  const d=load();let added=0,taught=0;
+function learn(raw,autoPrv,edPrv,dom,lang,cpFixes){
+  if(!raw||!raw.trim())return{added:0,taught:0,cpSaved:0};
+  const d=load();let added=0,taught=0,cpSaved=0;
   if(edPrv)taught=learnDiff(autoPrv,edPrv,d,dom,lang);
+  // Auto-save hasil deteksi AI Copilot (misal hrus->harus, kureng->kurang, btuh->butuh) ke database memori
+  if(cpFixes&&cpFixes.length){
+    cpFixes.forEach(cf=>{
+      if(!cf||!cf.src||!cf.to)return;
+      const k=cf.src.toLowerCase(),t=cf.to.toLowerCase();
+      if(cf.saveRule){
+        const ex=d.w[k];
+        if(!ex||!ex.s){d.w[k]={c:(ex?ex.c:0)+2,d:dom||"normal",l:lang||"id",s:cf.to,cp:1};cpSaved++;}
+        else ex.c=(ex.c||0)+1;
+      }
+      if(!STOP.has(t)&&!d.w[t]){d.w[t]={c:2,d:dom||"normal",l:lang||"id",s:""};added++;}
+    });
+  }
   const prvSet=new Set((autoPrv||"").toLowerCase().match(/[a-z]{3,24}/g)||[]);
   const rawW=raw.replace(/(?:https?:\/\/|www\.)\S+|\S+@\S+/g,"").toLowerCase().match(/\b[a-z]{3,24}\b/g)||[];
   rawW.slice(0,80).forEach(w=>{
@@ -80,22 +106,22 @@ function learn(raw,autoPrv,edPrv,dom,lang){
     if(!ex){d.w[w]={c:1,d:dom||"normal",l:lang||"id",s:""};added++;}
     else{ex.c=(ex.c||0)+1;if(dom&&dom!=="normal"&&ex.d==="normal")ex.d=dom;}
   });
-  if(added||taught||rawW.length)save(d);
+  if(added||taught||cpSaved||rawW.length)save(d);
   refreshUI();
-  return{added,taught};
+  return{added,taught,cpSaved};
 }
 function addManual(word,say,dom,lang){
   const k=String(word||"").trim().toLowerCase(),s=String(say||"").trim();
   if(k.length<2)return false;
   const d=load(),ex=d.w[k]||{c:1,d:dom||"normal",l:lang||"id",s:""};
-  ex.c=Math.max(2,(ex.c||0)+1);ex.s=s;if(dom)ex.d=dom;if(lang)ex.l=lang;
+  ex.c=Math.max(2,(ex.c||0)+1);ex.s=s;ex.ctx=0;if(dom)ex.d=dom;if(lang)ex.l=lang;
   d.w[k]=ex;save(d);refreshUI();return true;
 }
 function stats(){
   const d=load(),ks=Object.keys(d.w);
   return{total:ks.length,custom:ks.filter(k=>d.w[k]&&d.w[k].s).length};
 }
-function clear(){try{localStorage.removeItem(KEY);}catch(e){}_ver++;_rules=null;refreshUI();}
+function clear(){try{localStorage.removeItem(KEY);}catch(e){}_ver++;_rules=null;_validCache=null;refreshUI();}
 function exportJSON(){
   const b=new Blob([JSON.stringify(load(),null,2)],{type:"application/json"});
   const u=URL.createObjectURL(b),a=document.createElement("a");
@@ -105,28 +131,130 @@ function exportJSON(){
 function refreshUI(){
   const el=document.getElementById("gv-vdb-st");
   if(!el)return;const s=stats();
-  el.textContent="Kamus Auto-Belajar: "+s.total+" kata ("+s.custom+" lafal khusus)";
+  el.textContent="Memori AI Copilot: "+s.total+" kata ("+s.custom+" koreksi tersimpan)";
 }
 function mountUI(onUpdate){
   const box=document.getElementById("gv-prv-box");
   if(!box||document.getElementById("gv-vdb-bar"))return refreshUI();
   const d=document.createElement("div");d.id="gv-vdb-bar";
   d.style.cssText="margin-top:7px;padding-top:7px;border-top:1px dashed #7dd3fc;font-size:11px";
-  d.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px"><strong id="gv-vdb-st" style="color:#0369a1">Kamus Auto-Belajar: 0 kata</strong><div><button type="button" id="gv-vdb-exp" style="background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc;border-radius:5px;padding:2px 7px;font-size:10px;font-weight:700;cursor:pointer;margin-right:4px">Ekspor</button><button type="button" id="gv-vdb-clr" class="gv-mbtn">Hapus</button></div></div>'+
-    '<div style="display:flex;gap:5px;flex-wrap:wrap"><input id="gv-vdb-w" class="gv-in" style="flex:1;min-width:95px;padding:5px 7px" placeholder="Kata baru (mis. kincan)"><input id="gv-vdb-s" class="gv-in" style="flex:1;min-width:110px;padding:5px 7px" placeholder="Dibaca (opsional, mis. kin can)"><button type="button" id="gv-vdb-add" style="background:#0284c7;color:#fff;border:none;border-radius:6px;padding:5px 10px;font-size:11px;font-weight:700;cursor:pointer">+Simpan</button></div>';
+  d.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px"><strong id="gv-vdb-st" style="color:#0369a1">Memori AI Copilot: 0 kata</strong><div><button type="button" id="gv-vdb-exp" style="background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc;border-radius:5px;padding:2px 7px;font-size:10px;font-weight:700;cursor:pointer;margin-right:4px">Ekspor</button><button type="button" id="gv-vdb-clr" class="gv-mbtn">Hapus</button></div></div>'+
+    '<div style="display:flex;gap:5px;flex-wrap:wrap"><input id="gv-vdb-w" class="gv-in" style="flex:1;min-width:95px;padding:5px 7px" placeholder="Kata (mis. hrus / kincan)"><input id="gv-vdb-s" class="gv-in" style="flex:1;min-width:110px;padding:5px 7px" placeholder="Perbaikan (mis. harus)"><button type="button" id="gv-vdb-add" style="background:#0284c7;color:#fff;border:none;border-radius:6px;padding:5px 10px;font-size:11px;font-weight:700;cursor:pointer">+Simpan</button></div>';
   box.appendChild(d);
   document.getElementById("gv-vdb-add").onclick=()=>{
     const w=document.getElementById("gv-vdb-w"),s=document.getElementById("gv-vdb-s");
-    if(addManual(w.value,s.value)){w.value="";s.value="";if(onUpdate)onUpdate("Kosakata disimpan ke Kamus AI!");}
+    if(addManual(w.value,s.value)){w.value="";s.value="";if(onUpdate)onUpdate("Kosakata disimpan ke Memori AI!");}
   };
   document.getElementById("gv-vdb-exp").onclick=exportJSON;
-  document.getElementById("gv-vdb-clr").onclick=()=>{clear();if(onUpdate)onUpdate("Kamus Auto-Belajar dikosongkan.");};
+  document.getElementById("gv-vdb-clr").onclick=()=>{clear();if(onUpdate)onUpdate("Memori AI dikosongkan.");};
   refreshUI();
 }
-W.GVS.vdb={applyVocab,scoreDom,scoreLang,learn,addManual,stats,clear,mountUI,ver:()=>_ver};
+W.GVS.vdb={applyVocab,scoreDom,scoreLang,learn,addManual,stats,clear,mountUI,getValidWords,hasWord,ver:()=>_ver};
 })(window);
 
-/* === 3D: Mesin Penalaran Utama Skor Berbobot, Klausa & Multi-Karakter === */
+/* === 3J: Mesin AI Copilot Koreksi Typo, Hilang Vokal & Konteks (W.GVS.copilot) === */
+(function(W){"use strict";
+// 1. Kata typo ambigu (dipilih otomatis berdasarkan konteks kalimat!)
+const CTX_MAP={
+  mlas:{re:/\b(wajah|muka|tatapan|ekspresi|kasihan|sedih|suara|nangis|menangis|memelas|kucing|mata|meminta|ngemis|iba)\b/i,y:"melas",n:"malas"},
+  mls:{re:/\b(wajah|muka|tatapan|ekspresi|kasihan|sedih|suara|nangis|menangis|memelas|kucing|mata|meminta|ngemis|iba)\b/i,y:"melas",n:"malas"},
+  bkn:{re:/\b(jangan|mau|sedang|lagi|cara|tutorial|bisa|pengen|sudah|udah|konten|video|kue|kopi|ribut|masalah|pusing|kacau|malu|capek|kaget|rusak|senang|sedih|marah)\b/i,y:"bikin",n:"bukan"},
+  blg:{re:/\b(bolong|bocor|lubang|ban|celana|baju|gigi)\b/i,y:"bolong",n:"bilang"},
+  blng:{re:/\b(bolong|bocor|lubang|ban|celana|baju|gigi)\b/i,y:"bolong",n:"bilang"},
+  sng:{re:/\b(siang|panas|terik|makan|tidur|hari)\b/i,y:"siang",n:"senang"}
+};
+// 2. Kamus koreksi cepat kata hilang vokal & typo sehari-hari Indonesia
+const TYPO_MAP={
+  hrus:"harus",hrs:"harus",hrusnya:"harusnya",kureng:"kurang",krng:"kurang",krg:"kurang",
+  btuh:"butuh",bth:"butuh",bngt:"banget",bgtt:"banget",bgtu:"begitu",gtu:"begitu",
+  bsa:"bisa",bwa:"bawa",byk:"banyak",bnyk:"banyak",cma:"cuma",cpt:"cepat",cpet:"cepat",
+  dkt:"dekat",dpt:"dapat",dgr:"dengar",dnger:"dengar",dtg:"datang",dtng:"datang",
+  gmna:"gimana",gimna:"gimana",hri:"hari",jgn:"jangan",jln:"jalan",jwb:"jawab",
+  kbr:"kabar",kcl:"kecil",klau:"kalau",kmarin:"kemarin",knpa:"kenapa",krja:"kerja",krj:"kerja",
+  ksh:"kasih",ksih:"kasih",ktmu:"ketemu",ktm:"ketemu",kyk:"kayak",kyak:"kayak",
+  lgi:"lagi",lht:"lihat",liat:"lihat",lma:"lama",lpa:"lupa",mkn:"makan",mkan:"makan",
+  mlm:"malam",mna:"mana",mngkin:"mungkin",mgkn:"mungkin",mungkni:"mungkin",msh:"masih",msih:"masih",
+  mslh:"masalah",nnti:"nanti",ntar:"nanti",ntr:"nanti",ngrti:"mengerti",orng:"orang",
+  pcr:"pacar",pgi:"pagi",pkai:"pakai",pke:"pakai",plg:"pulang",plng:"pulang",
+  pgn:"pengen",pngen:"pengen",prgi:"pergi",prg:"pergi",prlu:"perlu",prl:"perlu",prnh:"pernah",
+  psn:"pesan",psti:"pasti",pnya:"punya",pny:"punya",rmh:"rumah",sbr:"sabar",sdg:"sedang",sdng:"sedang",
+  sdkt:"sedikit",skg:"sekarang",skt:"sakit",slh:"salah",sll:"selalu",sllu:"selalu",
+  smg:"semoga",smga:"semoga",smua:"semua",smw:"semua",sndiri:"sendiri",sndri:"sendiri",
+  sngat:"sangat",sgt:"sangat",sntai:"santai",sprti:"seperti",spti:"seperti",ssah:"susah",ssh:"susah",
+  stuju:"setuju",syang:"sayang",syg:"sayang",tkt:"takut",tlg:"tolong",tlng:"tolong",
+  tmn:"teman",temen:"teman",tmpat:"tempat",tmpt:"tempat",tnya:"tanya",tpi:"tapi",
+  trnyata:"ternyata",trnyt:"ternyata",trs:"terus",trus:"terus",ttg:"tentang",ttp:"tetap",
+  untk:"untuk",wkt:"waktu",wktu:"waktu",ykn:"yakin",bnr:"benar",bener:"benar",
+  gmpng:"gampang",mnding:"mending",psing:"pusing",lpr:"lapar",cpk:"capek",kngn:"kangen",
+  sneng:"senang",karna:"karena",krna:"karena",sebelom:"sebelum",sblm:"sebelum",
+  smngt:"semangat",smngat:"semangat",bljr:"belajar",bljar:"belajar",bntu:"bantu",
+  pntr:"pintar",pnter:"pintar",trmksh:"terima kasih",mksh:"makasih",mksih:"makasih",
+  bsok:"besok",dlu:"dulu",sma:"sama",dri:"dari",tidk:"tidak",tdak:"tidak",enggka:"enggak",
+  bnyak:"banyak",skrang:"sekarang",sekarnag:"sekarang",sgtu:"segitu",gitu:"begitu",bgt:"banget"
+};
+// 3. Kamus inti kata baku Indonesia (target algoritma Skeleton Konsonan & Fuzzy Jarak-1)
+const CORE="harus,malas,melas,kurang,butuh,belajar,bantu,bangun,kerja,makan,minum,tidur,jalan,pulang,pergi,datang,masuk,keluar,duduk,berdiri,lihat,dengar,bicara,bilang,tanya,jawab,pikir,paham,mengerti,ingat,lupa,coba,mulai,selesai,berhenti,lanjut,tunggu,cari,ketemu,ambil,kasih,beri,terima,kirim,simpan,hapus,ubah,ganti,pasang,buka,tutup,beli,jual,bayar,pesan,hitung,tambah,bagi,kali,cepat,lambat,besar,kecil,tinggi,rendah,panjang,pendek,dekat,jauh,lama,baru,mudah,gampang,susah,sulit,benar,salah,bagus,jelek,baik,buruk,indah,cantik,keren,hebat,kuat,lemah,sehat,sakit,senang,gembira,sedih,marah,takut,berani,sabar,capek,lelah,lapar,haus,kenyang,panas,dingin,hangat,segar,bersih,kotor,terang,gelap,ramai,sepi,tenang,santai,sibuk,penting,perlu,wajib,boleh,bisa,mampu,ingin,pengen,mau,suka,cinta,sayang,benci,percaya,yakin,ragu,pasti,mungkin,hampir,selalu,sering,kadang,jarang,pernah,belum,sudah,sedang,masih,akan,telah,hanya,cuma,saja,semua,banyak,sedikit,beberapa,sendiri,bersama,teman,sahabat,keluarga,orang,anak,ayah,ibu,kakak,adik,rumah,kamar,kantor,sekolah,kampus,pasar,toko,warung,kota,desa,negara,dunia,waktu,hari,pagi,siang,sore,malam,minggu,bulan,tahun,kemarin,besok,sekarang,nanti,tadi,dulu,kapan,dimana,siapa,kenapa,mengapa,bagaimana,gimana,berapa,kalau,jika,karena,sebab,tetapi,namun,sedangkan,padahal,meskipun,walaupun,supaya,agar,untuk,dengan,tanpa,tentang,seperti,kayak,antara,sampai,hingga,sejak,selama,sebelum,sesudah,setelah,ketika,saat,masalah,solusi,hasil,proses,cara,langkah,aturan,data,info,berita,cerita,kisah,judul,naskah,suara,musik,lagu,video,foto,gambar,warna,layar,aplikasi,sistem,mesin,server,jaringan,sinyal,baterai,harga,promo,diskon,gratis,murah,mahal,uang,duit,saldo,modal,untung,rugi,stok,barang,produk,paket,antar,jemput,motor,mobil,kereta,pesawat,ikan,koki,akuarium,filter,pompa,pakan,bola,futsal,pemain,pelatih,latihan,pertandingan,menang,kalah,juara,target,fokus,semangat,sukses,berhasil,gagal,aman,lancar,stabil,jernih,halus,tajam,tebal,tipis,ringan,berat,penuh,kosong,awal,akhir,tengah,depan,belakang,atas,bawah,kanan,kiri,luar,dalam,selamat,maaf,tolong,mohon,silakan,harap,semoga,ternyata,memang,sebenarnya,langsung,segera,terus,tetap,kembali,ulang,lebih,paling,sangat,banget,terlalu,cukup,lumayan,biasa,khusus,utama,lengkap,jelas,tepat,cocok,sesuai,pintar,cerdas,pintar,bukan,bikin,bolong,jangan,tempat,punya,pakai".split(",");
+const SAFE=new Set((CORE.join(",")+",dot,ing,kris,daunlod,aplod,apdet,onlain,oflain,fail,imel,vocer,ceklis,hiling,rilet,krinj,vaib,vaibs,efort,besti,sirkel,toksik,slei,yeping,getkip,spil,loki,haiki,siaomi,eser,aifon,mekbuk,aiped,naiki,yuniklo,sopi,greb,wotsap,yutub,spotifai,netfliks,mitsubisi,porse,lamborgini,mobail,lejens,valoran,gensin,impak,mainkraf,robloks,gaca,reng,nub,pleyer,citer,cit,salfok,gercep,mager,gabut,baper,bucin,japri,mantul,kudet,halu,pansos,mabar,monggo,punten,mangga,kumaha,kagak,emang,nyokap,bokap,gue,gua,gak,nggak,enggak,dong,sih,kok,aja,deh,nih,tuh,yuk,nah,wah,lah,lho,bang,mas,mbak,bro,sis,guys,min,gan,bos,pak,tante,link,file,email,cash,refund,voucher,online,offline,update,upload,download,healing,literally,ghosting,overthinking,relate,cringe,flexing,salty,savage,vibe,vibes,effort,bestie,circle,toxic,burnout,fomo,jomo,slay,rizz,delulu,skibidi,sigma,yapping,gatekeep,spill,lowkey,highkey,xiaomi,huawei,asus,lenovo,acer,iphone,macbook,ipad,android,samsung,nike,adidas,uniqlo,shopee,tokopedia,gojek,grab,whatsapp,instagram,tiktok,youtube,spotify,netflix,hyundai,mitsubishi,porsche,lamborghini,pubg,valorant,genshin,minecraft,roblox,nerf,buff,gacha,rank,noob,skin,afk,ggwp,lag,bug,cheat,cheater,zonk,skip,audio,voice,studio,edge,gemini,piper,kokoro,mastering,review,unboxing,subscribe,like,komen,share,live,stream,cloud,cache,reset,stop,play,render,auto,manual,mode,game,gaming,hero,meta,build,mvp,clutch,kill,combo,push,fps,gpu,cpu,ram,rom,wifi,qris,bpjs,rsud,ktp,nik,npwp,umkm,apbn,apbd,pdb,uud,kuhp,kuhper,perpres,perda,mdpl,wib,wita,wit,pace,kilometer,kilogram,sentimeter,milimeter,miligram,mililiter,rupiah,persen,derajat,celcius,fahrenheit,teras,serang,apel,mental,sedan,per,bebek,rujak,kayu,pejabat,menteri,banten,upacara,kasur,pegas,goreng,bakar").split(","));
+
+const SKEL={};
+function skel(w){return w.replace(/[aiueo]/g,"");}
+CORE.forEach(w=>{const s=skel(w);if(s.length>=2){(SKEL[s]=SKEL[s]||[]).push(w);}});
+function isSubseq(a,b){let i=0,j=0;while(i<a.length&&j<b.length){if(a[i]===b[j])i++;j++;}return i===a.length;}
+function dlDist(a,b){
+  const m=a.length,n=b.length;if(Math.abs(m-n)>1)return 9;
+  const dp=Array.from({length:m+1},()=>new Uint8Array(n+1));
+  for(let i=0;i<=m;i++)dp[i][0]=i;for(let j=0;j<=n;j++)dp[0][j]=j;
+  for(let i=1;i<=m;i++)for(let j=1;j<=n;j++){
+    const c=a[i-1]===b[j-1]?0:1;
+    dp[i][j]=Math.min(dp[i-1][j]+1,dp[i][j-1]+1,dp[i-1][j-1]+c);
+    if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1])dp[i][j]=Math.min(dp[i][j],dp[i-2][j-2]+1);
+  }
+  return dp[m][n];
+}
+function keepCase(orig,rep){return orig[0]===orig[0].toUpperCase()?rep[0].toUpperCase()+rep.slice(1):rep;}
+function resolveWord(w,fullSent){
+  if(!w||w.length<3||w.length>14)return null;
+  const lw=w.toLowerCase(),isAllLow=(w===lw);
+  if(CTX_MAP[lw]){const o=CTX_MAP[lw];return{to:keepCase(w,o.re.test(fullSent||"")?o.y:o.n),saveRule:false};}
+  if(TYPO_MAP[lw])return{to:keepCase(w,TYPO_MAP[lw]),saveRule:true};
+  if(!isAllLow)return null; // Lindungi nama orang, kota & akronim kapital
+  if(SAFE.has(lw)||(W.GVS.vdb&&W.GVS.vdb.hasWord(lw)))return null;
+  // Prediktif 1: Skeleton Konsonan (hilang vokal seperti bljar->belajar, bntu->bantu, smngat->semangat)
+  const vCnt=(lw.match(/[aiueo]/g)||[]).length,sk=skel(lw);
+  if(vCnt/lw.length<=0.34&&sk.length>=2){
+    const pool=(SKEL[sk]||[]).concat(W.GVS.vdb?W.GVS.vdb.getValidWords().filter(x=>skel(x)===sk):[]);
+    const cand=pool.find(x=>x[0]===lw[0]&&x.length>lw.length&&x.length<=lw.length+3&&isSubseq(lw,x));
+    if(cand)return{to:cand,saveRule:true};
+  }
+  // Prediktif 2: Fuzzy Damerau-Levenshtein jarak 1 (typo 1 huruf/tertukar, panjang >= 5)
+  if(lw.length>=5&&!/^(meng|meny|mem|men|ber|ter|per|di)/.test(lw)){
+    const dict=CORE.concat(W.GVS.vdb?W.GVS.vdb.getValidWords():[]);
+    let best="",hits=0;
+    for(let i=0;i<dict.length;i++){
+      const c=dict[i];
+      if(c[0]!==lw[0]||Math.abs(c.length-lw.length)>1)continue;
+      if(dlDist(lw,c)===1&&(c[c.length-1]===lw[lw.length-1]||lw.length>=6)){best=c;hits++;if(hits>1)break;}
+    }
+    if(hits===1&&best)return{to:best,saveRule:true};
+  }
+  return null;
+}
+function fixClause(cl,lang,fullSent,logArr){
+  if(lang!=="id")return{c:cl,f:0};
+  let f=0;
+  const out=cl.replace(/\b[a-zA-Z]{3,14}\b/g,w=>{
+    const r=resolveWord(w,fullSent);
+    if(!r||r.to.toLowerCase()===w.toLowerCase())return w;
+    f++;
+    if(logArr)logArr.push({src:w.toLowerCase(),to:r.to.toLowerCase(),saveRule:r.saveRule});
+    return r.to;
+  });
+  return{c:out,f};
+}
+W.GVS.copilot={fixClause,resolveWord};
+})(window);
+
+/* === 3D: Mesin Penalaran Utama Skor Berbobot, Copilot, Klausa & Multi-Karakter === */
 (function(W){"use strict";
 const L=W.GVS.lex,NM=W.GVS.norm;if(!L||!NM)return;
 const {trb,dec}=L,cache=new Map();
@@ -135,7 +263,7 @@ const SPK_B=/^\[([a-zA-Z0-9_\s]{1,20})\]\s*:\s*(.+)$/;
 const SPK_P=/^(ardi|gadis|pria|wanita|cowok|cewek|host|tamu|narator|sistem|guru|murid|p1|p2|a|b|andrew|ava|kore|puck|fenrir|aoede|charon|zephyr)\s*:\s*(.+)$/i;
 const MSP=/^(ardi|pria|cowok|host|tamu|guru|p1|a|andrew|puck|fenrir|charon)$/i;
 const URNG=/((?:kilogram|gram|miligram|kuintal|sentimeter|milimeter|meter|kilometer|hektare|mililiter|liter|persen|jam|menit|detik|tahun|bulan|hari|celcius|fahrenheit|watt|volt|hertz|gigabita|megabita|terabita|rupiah|dolar|euro|yen|ringgit|riyal|poundsterling|kali|poin|buah|ekor|orang))\s*-\s*(?=\d|[a-z])/gi;
-const ID_AFX=/\b(?:meng|meny|mem|men|ber|ter|per|di)[a-z]{3,}\b|\b[a-z]{3,}(?:nya|kan|lah|kah)\b|\b(?:gak|nggak|udah|banget|dong|sih|kok|aja|gue|gua|aku|kamu|kalian|mereka|kita)\b/gi;
+const ID_AFX=/\b(?:meng|meny|mem|men|ber|ter|per|di)[a-z]{3,}\b|\b[a-z]{3,}(?:nya|kan|lah|kah)\b|\b(?:gak|nggak|udah|banget|dong|sih|kok|aja|gue|gua|aku|kamu|kalian|mereka|kita|hrus|mlas|kureng|btuh)\b/gi;
 const DM=[
   ["kamus",/\b(entri|kbbi|sinonim|antonim|akhiran|awalan|apitan)\b|\((?:n|v|a|adv|pron|num|p|ark|cak|ki|kp)\)|~/gi,3],
   ["hukum",/\b(UUD|UU\b|Perpres|Perda|KUHP|KUHPer|Pasal|Ayat|Undang-Undang)\b/gi,3],
@@ -150,7 +278,7 @@ const DM=[
   ["sains",/\b(praktikum|percobaan|tabel periodik|unsur kimia|reaksi kimia|taksonomi|H2O|CO2|NaCl|H2SO4)\b/gi,2.5],
   ["math",/\b(aritmatika|aljabar|geometri|statistika|peluang|median|modus|persamaan|pecahan|rumus|matematika|ditambah|dikali|dibagi|dikurangi|berapa hasil)\b|[√∛²³≥≤≠±≈≡∞∑∫∆∈∉∪∩⊂∅∀∃∴∵]|\d+\s*[\^×\*÷=]\s*\d+/gi,2],
   ["coach",/\b(coach|bangkit|disiplin|mental juara|jangan menyerah|strategi tim)\b/gi,2.2],
-  ["genz",/\b(healing|overthinking|bestie|literally|red flag|green flag|ghosting|cringe|flexing|vibes?|yapping|delulu|fomo|slay|ytta|ygy|tbl|wkwk\w*|salfok|mager|gabut|baper|bucin|kagak|nyokap|bokap)\b/gi,2],
+  ["genz",/\b(healing|overthinking|bestie|literally|red flag|green flag|ghosting|cringe|flexing|vibes?|yapping|delulu|fomo|slay|ytta|ygy|tbl|wkwk\w*|salfok|mager|gabut|baper|bucin|kagak|nyokap|bokap|kureng)\b/gi,2],
   ["negosiasi",/\b(tawar|menawar|kesepakatan|sepakat|marilah|ayo kita|persuasi|argumentasi)\b/gi,2],
   ["prosedur",/\b(langkah-langkah|alat dan bahan|cara membuat|prosedur|tutorial|pertama|kedua|selanjutnya|panduan)\b/gi,2],
   ["eksposisi",/\b(proses terjadinya|fenomena alam|disebabkan oleh|eksplanasi|eksposisi|hasil observasi)\b/gi,2],
@@ -208,10 +336,7 @@ function scoreDoms(t,votes){
       if(pts>top){top=pts;best=DM[i][0];}
     }
   }
-  if(W.GVS.vdb&&votes){
-    const vd=W.GVS.vdb.scoreDom(t,votes);
-    if(!best&&vd)best=vd;
-  }
+  if(W.GVS.vdb&&votes){const vd=W.GVS.vdb.scoreDom(t,votes);if(!best&&vd)best=vd;}
   return best;
 }
 function dVerb(t){
@@ -280,14 +405,14 @@ function mkSegs(items,gap){
 }
 function cleanPrv(s){return s.replace(/⟦EM:[A-Z]⟧/g,"").replace(/⟦BR:(\d+)⟧/g,"[jeda $1ms]").replace(/⟦PR:[a-z]+\|([^⟧]+)⟧/g,"$1").replace(/\s+/g," ").trim();}
 function analyze(raw,fixOn,antiBot,forced){
-  const t0=performance.now(),mp=ls("gvs_mem2").p||{},VDB=W.GVS.vdb;
+  const t0=performance.now(),mp=ls("gvs_mem2").p||{},VDB=W.GVS.vdb,CP=W.GVS.copilot;
   const ck=raw+"|"+(fixOn?1:0)+"|"+(forced||"auto")+"|"+(mp.rOff||0)+"|"+(mp.pOff||0)+"|"+(VDB?VDB.ver():0);
   if(cache.has(ck))return cache.get(ck);
   const lang=dLang(raw),kbD=ls("gvs_kb2"),EX=W.GVS.normExt,N5=W.GVS.norm5,N7=W.GVS.norm7,N11=W.GVS.norm11,N15=W.GVS.norm15;
   const lines=raw.split(/\n+/).map(x=>x.trim()).filter(Boolean),isDialog=lines.some(ln=>!!parseSpk(ln));
   const st={dom:(forced&&forced!=="auto")?forced:"",sub:"",votes:{},hw:""};
   if(raw.trim().length<=14&&!scoreDoms(raw,null)&&kbD.last)st.dom=kbD.last;
-  let fixes=0;const out=[],prvLines=[];
+  let fixes=0;const out=[],prvLines=[],cpFixes=[];
   lines.forEach(ln=>{
     const dm=parseSpk(ln),spk=dm?dm.spk:"",gen=dm?dm.gen:"",cdr=dm?dm.cdr:0,cdp=dm?dm.cdp:0;
     let body=dm?dm.body:ln;
@@ -310,6 +435,7 @@ function analyze(raw,fixOn,antiBot,forced){
         if(!cl)return;if(/^\s*[,;]\s*$/.test(cl)){b+=cl;return;}
         let cur=cl;
         if(fixOn&&VDB){const v=VDB.applyVocab(cur);cur=v.c;fixes+=v.f;}
+        if(fixOn&&CP){const cp=CP.fixClause(cur,lang,rs,cpFixes);cur=cp.c;fixes+=cp.f;}
         if(fixOn&&N11){const h=N11.apply11(cur,lang,rs);cur=h.c;fixes+=h.f;}
         if(fixOn&&N15){const m=N15.apply15(cur,lang);cur=m.c;fixes+=m.f;}
         const r=fixOn?reasonCl(cur,lang,st):{c:cur,f:0};fixes+=r.f;b+=r.c;
@@ -325,7 +451,7 @@ function analyze(raw,fixOn,antiBot,forced){
   const rO=forced&&forced!=="auto"?0:Math.max(-0.2,Math.min(0.2,+mp.rOff||0)),pO=forced&&forced!=="auto"?0:Math.max(-0.2,Math.min(0.2,+mp.pOff||0));
   const rate=+(Math.max(0.6,Math.min(1.6,cfg.rt+rO))).toFixed(2),pitch=+(Math.max(0.6,Math.min(1.6,cfg.pt+pO))).toFixed(2);
   const built=mkSegs(out,cfg.gp),previewText=isDialog?prvLines.join("\n"):prvLines.join(" ");
-  const res={lang,langName:L.LMAP[lang]||lang.toUpperCase(),type:{name:isDialog?"Dialog Multi-Karakter":cfg.n,rate:cfg.rt,pitch:cfg.pt,style:cfg.st,key},rate,pitch,power:cfg.pw,vibra:cfg.vb,tune:cfg.tn,profile:cfg.pf,text:built.segs.map(x=>x.t).join(" "),previewText,isDialog,fixes,segs:built.segs,bSegs:built.bSegs,chunks:built.bSegs.map(x=>x.t),ms:(performance.now()-t0).toFixed(1),ctxDomain:key};
+  const res={lang,langName:L.LMAP[lang]||lang.toUpperCase(),type:{name:isDialog?"Dialog Multi-Karakter":cfg.n,rate:cfg.rt,pitch:cfg.pt,style:cfg.st,key},rate,pitch,power:cfg.pw,vibra:cfg.vb,tune:cfg.tn,profile:cfg.pf,text:built.segs.map(x=>x.t).join(" "),previewText,isDialog,fixes,cpFixes,segs:built.segs,bSegs:built.bSegs,chunks:built.bSegs.map(x=>x.t),ms:(performance.now()-t0).toFixed(1),ctxDomain:key};
   if(cache.size>35)cache.clear();cache.set(ck,res);return res;
 }
 function fromEdited(txt,base){
