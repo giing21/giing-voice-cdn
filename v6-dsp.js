@@ -14,7 +14,6 @@ const EQP={
   tutorial:{hp:72,wF:175,wG:1.1,pF:2650,pG:1.3,th:-14,rt:1.9,lu:-16},normal:{hp:68,wF:170,wG:1.2,pF:2650,pG:1.2,th:-14,rt:1.9,lu:-14}
 };
 const C_MAJ=[0,2,4,5,7,9,11],C_ROB=[0,7];
-// Fix #4: Estimasi nada dari campuran L+R agar vokal stereo kanan-kiri tetap akurat
 function estF0(dL,dR,st,win,sr){
   const len=dL.length,lStep=sr>32000?3:2,iStep=sr>32000?4:3,isSt=dL!==dR;
   let e=0,c=0;for(let i=0;i<win&&st+i<len;i+=2){const idx=st+i,v=isSt?(dL[idx]+dR[idx])*0.5:dL[idx];e+=v*v;c++;}
@@ -47,7 +46,6 @@ function addG(inp,out,nrm,win,pos,rat,amp){
     out[o]+=(inp[i0]*(1-fr)+inp[i0+1]*fr)*w*amp;nrm[o]+=w*amp;
   }
 }
-// Async Chunked True-Stereo Auto-Tune (kanal kiri & kanan diproses utuh)
 async function applyAutoTune(buf,mode,onP){
   if(!mode||mode==="off")return buf;
   const sr=buf.sampleRate,len=buf.length,inL=buf.getChannelData(0),inR=buf.numberOfChannels>1?buf.getChannelData(1):inL;
@@ -169,9 +167,19 @@ async function renderDSP(rawBuf,opt){
     const rLp=off.createBiquadFilter();rLp.type="lowpass";rLp.frequency.value=2900;const wet=off.createGain();wet.gain.value=0.03*vib;
     node.connect(dry).connect(master);node.connect(dL);dL.connect(mrg,0,0);node.connect(dR);dR.connect(mrg,0,1);mrg.connect(rLp).connect(wet).connect(master);
   }else node.connect(master);
+  // Fix #5: Fade-in BGM anti-spike di t=0 + ducking mulus + fade-out 350ms di akhir audio
   if(bgmBuf&&opt.bgmVol>0&&prep.vad){
-    const bs=off.createBufferSource();bs.buffer=bgmBuf;bs.loop=true;const bg=off.createGain();bg.gain.setValueAtTime(opt.bgmVol,0);const step=prep.win/inSr;
-    for(let f=0;f<prep.vad.length;f+=4)bg.gain.linearRampToValueAtTime(prep.vad[f]?opt.bgmVol*0.26:opt.bgmVol,Math.min(rawBuf.duration,f*step+0.1));
+    const bs=off.createBufferSource();bs.buffer=bgmBuf;bs.loop=true;
+    const bg=off.createGain(),dur=rawBuf.duration,step=prep.win/inSr,vLo=opt.bgmVol*0.26,vHi=opt.bgmVol;
+    const tIn=Math.min(0.05,dur*0.15),foStart=Math.max(tIn,dur-Math.min(0.35,dur*0.25));
+    const initSp=!!(prep.vad[0]||prep.vad[1]);
+    bg.gain.setValueAtTime(0.001,0);
+    bg.gain.linearRampToValueAtTime(initSp?vLo:vHi,tIn);
+    for(let f=2;f<prep.vad.length;f+=3){
+      const t=f*step;if(t>=foStart)break;
+      bg.gain.linearRampToValueAtTime(prep.vad[f]?vLo:vHi,t);
+    }
+    if(dur>foStart)bg.gain.linearRampToValueAtTime(0.0001,dur);
     bs.connect(bg).connect(off.destination);bs.start(0);
   }
   master.connect(off.destination);src.start(0);
