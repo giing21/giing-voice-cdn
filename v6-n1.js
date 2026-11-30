@@ -57,6 +57,8 @@ const UNITS=[
 function normalizeBase(c,lang){
   let f=0;const r=(re,fn)=>{const b=c;c=c.replace(re,fn);if(b!==c)f++;};
   if(lang!=="id"){r(/(\d+(?:[.,]\d+)?)\s*s\s*\/\s*km\b/gi,"$1 seconds per kilometer");r(/°\s?C\b/gi," degrees celsius");r(/°\s?F\b/gi," degrees fahrenheit");r(/->|→/g," to ");r(/<-|←/g," from ");return{c,f};}
+  // Fix #2: Ubah desimal bertitik (10.5 kg, 3.5 GB, 99.9%, 36.5°C) ke koma tanpa merusak ribuan (50.000), versi (v2.5), IP, atau jam (08.30)
+  r(/(^|[^a-zA-Z\d.])(\d+)\.(\d{1,2})(?![.\d])/g,(m,p,a,b)=>(a.length===2&&a[0]==="0"&&b.length===2)?m:(p+a+","+b));
   r(/\bRp\.?\s*(\d+(?:\.\d{3})*(?:,\d+)?)\s*(T|triliun|M|miliar|jt|juta|rb|ribu)\b/gi,(_,n,u)=>dec(n)+" "+SCL[u.toLowerCase()]+" rupiah");
   r(/\bRp\.?\s*(\d+(?:\.\d{3})*)(?:,(\d{1,2}))?(?!\d)/gi,(_,n,sn)=>trb(n.replace(/\./g,""))+" rupiah"+(sn&&Number(sn)?" "+trb(sn)+" sen":""));
   CUR.forEach(x=>r(x[0],(_,n)=>dec(n)+" "+x[1]));
