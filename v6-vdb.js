@@ -1,18 +1,25 @@
 /* MULAI: v6-vdb.js */
 (function(W){"use strict";
 W.GVS=W.GVS||{};W.GVS._ok=W.GVS._ok||{};
-const VKEY="gvs_vdb1",MAX_W=600;
+const VKEY="gvs_vdb1",MAX_W=600,SCHEMA_V=2;
 const STOP=new Set("yang,dan,di,ke,dari,ini,itu,untuk,dengan,tidak,saya,kamu,kita,mereka,bisa,pada,juga,atau,karena,sudah,belum,ada,akan,jadi,kalau,tapi,sama,lebih,sangat,oleh,dalam,sebagai,adalah,buat,bikin,lagi,mau,aja,aku,gue,gua,dia,nya,apa,siapa,kapan,dimana,kenapa,gimana,bagaimana,semua,banyak,sedikit,hari,waktu,tahun,bulan,orang,kata,teks,suara,the,and,is,are,to,of,in,for,with,you,this,that,have,from,not,can,will".split(","));
 let _ver=1,_db=null,_rules=null,_validCache=null;
 
 function vLoad(){
   if(_db)return _db;
-  try{const d=JSON.parse(localStorage.getItem(VKEY)||"{}");_db=d&&d.w?d:{w:{}};}
-  catch(e){_db={w:{}};}
+  try{const d=JSON.parse(localStorage.getItem(VKEY)||"{}");_db=d&&d.w?d:{w:{},v:SCHEMA_V};}
+  catch(e){_db={w:{},v:SCHEMA_V};}
+  // Migrasi v2: bersihkan otomatis aturan cp:1 lama yg berpotensi false-positive (aturan manual & editan pratinjau tetap utuh!)
+  if((_db.v||1)<SCHEMA_V){
+    let dirty=false;
+    Object.keys(_db.w).forEach(k=>{if(_db.w[k]&&_db.w[k].cp===1){delete _db.w[k];dirty=true;}});
+    _db.v=SCHEMA_V;
+    if(dirty)try{localStorage.setItem(VKEY,JSON.stringify(_db));}catch(e){}
+  }
   return _db;
 }
 function vSave(d){
-  _db=d;const ks=Object.keys(d.w);
+  d.v=SCHEMA_V;_db=d;const ks=Object.keys(d.w);
   if(ks.length>MAX_W){
     ks.sort((a,b)=>((d.w[b].s?100:0)+(d.w[b].c||0))-((d.w[a].s?100:0)+(d.w[a].c||0)))
       .slice(MAX_W).forEach(k=>delete d.w[k]);
@@ -67,7 +74,7 @@ function learnDiff(autoTxt,edTxt,d,dom,lang){
       const tgt=bM.join(" ").replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9]+$/g,"");
       if(src.length>=2&&/[a-z]/.test(src)&&tgt&&src!==tgt.toLowerCase()){
         const prev=d.w[src]||{c:0,d:dom||"normal",l:lang||"id",s:""};
-        prev.c=(prev.c||0)+2;prev.s=tgt;prev.ctx=0;if(dom)prev.d=dom;if(lang)prev.l=lang;
+        prev.c=(prev.c||0)+2;prev.s=tgt;prev.ctx=0;delete prev.cp;if(dom)prev.d=dom;if(lang)prev.l=lang;
         d.w[src]=prev;taught++;
       }
     }
@@ -98,11 +105,11 @@ function learn(raw,autoPrv,edPrv,dom,lang,cpFixes){
 function addManual(word,say,dom,lang){
   const k=String(word||"").trim().toLowerCase(),s=String(say||"").trim();if(k.length<2)return false;
   const d=vLoad(),ex=d.w[k]||{c:1,d:dom||"normal",l:lang||"id",s:""};
-  ex.c=Math.max(2,(ex.c||0)+1);ex.s=s;ex.ctx=0;if(dom)ex.d=dom;if(lang)ex.l=lang;
+  ex.c=Math.max(2,(ex.c||0)+1);ex.s=s;ex.ctx=0;delete ex.cp;if(dom)ex.d=dom;if(lang)ex.l=lang;
   d.w[k]=ex;vSave(d);refreshUI();return true;
 }
 function stats(){const d=vLoad(),ks=Object.keys(d.w);return{total:ks.length,custom:ks.filter(k=>d.w[k]&&d.w[k].s).length};}
-function clear(){_db={w:{}};try{localStorage.removeItem(VKEY);}catch(e){}_ver++;_rules=null;_validCache=null;refreshUI();}
+function clear(){_db={w:{},v:SCHEMA_V};try{localStorage.removeItem(VKEY);}catch(e){}_ver++;_rules=null;_validCache=null;refreshUI();}
 function exportJSON(){
   const b=new Blob([JSON.stringify(vLoad(),null,2)],{type:"application/json"}),u=URL.createObjectURL(b),a=document.createElement("a");
   a.href=u;a.download="kamus-ai-giing.json";document.body.appendChild(a);a.click();
