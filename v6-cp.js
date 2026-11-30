@@ -46,9 +46,12 @@ function dlDist(a,b){
 function keepCase(orig,rep){return orig[0]===orig[0].toUpperCase()?rep[0].toUpperCase()+rep.slice(1):rep;}
 function resolveWord(w,clauseTxt){
   if(!w||w.length<3||w.length>14)return null;
-  const lw=w.toLowerCase(),isAllLow=(w===lw),VDB=W.GVS.vdb;
+  const lw=w.toLowerCase(),isAllLow=(w===lw),isAllUp=(w===w.toUpperCase()&&/[A-Z]/.test(w)),VDB=W.GVS.vdb;
+  const ltrs=(clauseTxt||"").replace(/[^a-zA-Z]/g,""),isShout=ltrs.length>=6&&ltrs===ltrs.toUpperCase();
+  // Lindungi akronim kapital penuh (SMA, MLM, PCR, dll.) jika kalimat bukan berkapital semua
+  if(isAllUp&&!isShout)return null;
   if(CTX_MAP[lw]){const o=CTX_MAP[lw];return{to:keepCase(w,o.re.test(clauseTxt||"")?o.y:o.n),saveRule:false};}
-  if(TYPO_MAP[lw])return{to:keepCase(w,TYPO_MAP[lw]),saveRule:true};
+  if(TYPO_MAP[lw])return{to:keepCase(w,TYPO_MAP[lw]),saveRule:!isAllUp};
   if(!isAllLow||SAFE.has(lw)||(VDB&&VDB.hasWord(lw)))return null;
   const vCnt=(lw.match(/[aiueo]/g)||[]).length,sk=skel(lw);
   if(vCnt/lw.length<=0.34&&sk.length>=2){
@@ -80,4 +83,3 @@ W.GVS.copilot={fixClause,resolveWord};
 W.GVS._ok.cp=1;
 })(window);
 /* SELESAI: v6-cp.js */
-  
