@@ -2,7 +2,7 @@
 (function(W){"use strict";
 W.GVS=W.GVS||{};W.GVS._ok=W.GVS._ok||{};
 
-/* Encoder MP3 192 kbps + Lazy-Load lame.min.js (hemat 160 KB saat buka halaman!) */
+/* Encoder MP3 192 kbps + Lazy-Load lame.min.js */
 const LAME="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js";
 let lameP=null;
 function loadLame(){
@@ -63,7 +63,7 @@ async function encode(buf,cpuOn,onP){
 }
 W.GVS.mp3={encode};
 
-/* Smooth FPS UI, Bar Cepat Dialog, Tombol Tes & Hapus BGM */
+/* Smooth FPS UI, Bar Cepat Dialog, Tombol Bersihkan, Tes & Hapus BGM */
 let raf=0,targetFps=60,curP=0,tgtP=0,uBusy=false,gpuOn=true,tTimer=null,fCnt=0,fLast=0,lastDraw=0,ph=0,hasGpu=false;
 try{const tc=document.createElement("canvas");hasGpu=!!(navigator.gpu||tc.getContext("webgl2")||tc.getContext("webgl"));}catch(e){}
 function toast(msg){
@@ -98,13 +98,13 @@ function mountUI(){
   const $=id=>document.getElementById(id),AI=W.GVS.ai;
   if(!$("gv-u6-css")){
     const st=document.createElement("style");st.id="gv-u6-css";
-    st.textContent="#gv-app{padding-bottom:96px}.gv-tbar{display:flex;justify-content:space-between;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:6px}.gv-tgrp{display:flex;gap:4px;flex-wrap:wrap}.gv-tbtn{background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;border-radius:6px;padding:3px 7px;font-size:10px;font-weight:700;cursor:pointer}.gv-tbtn:active{transform:scale(.95)}.gv-cnt{font-size:10px;color:#64748b;font-weight:700}.gv-vrow{display:flex;gap:5px;align-items:stretch}.gv-vrow select{flex:1;min-width:0}.gv-tst{background:#0284c7;color:#fff;border:none;border-radius:8px;padding:0 10px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap}.gv-tst:disabled{opacity:.45}.gv-sh{background:#0284c7!important;border:none;cursor:pointer;margin-left:6px}";
+    st.textContent="#gv-app{padding-bottom:96px}.gv-tbar{display:flex;justify-content:space-between;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:6px}.gv-tgrp{display:flex;gap:4px;flex-wrap:wrap;align-items:center}.gv-tbtn{background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;border-radius:6px;padding:3px 7px;font-size:10px;font-weight:700;cursor:pointer}.gv-tbtn:active{transform:scale(.95)}.gv-cnt{font-size:10px;color:#64748b;font-weight:700}.gv-vrow{display:flex;gap:5px;align-items:stretch}.gv-vrow select{flex:1;min-width:0}.gv-tst{background:#0284c7;color:#fff;border:none;border-radius:8px;padding:0 10px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap}.gv-tst:disabled{opacity:.45}.gv-sh{background:#0284c7!important;border:none;cursor:pointer;margin-left:6px}";
     document.head.appendChild(st);
   }
   const ta=$("gv-txt");
   if(ta&&!$("gv-tbar")){
     const tb=document.createElement("div");tb.id="gv-tbar";tb.className="gv-tbar";
-    tb.innerHTML='<div class="gv-tgrp"><button type="button" class="gv-tbtn" data-ins="[Host]: ">+Host</button><button type="button" class="gv-tbtn" data-ins="[Tamu]: ">+Tamu</button><button type="button" class="gv-tbtn" data-ins="[Narator]: ">+Narator</button><button type="button" class="gv-tbtn" data-ins=" [jeda 500ms] ">+Jeda</button></div><span id="gv-cnt" class="gv-cnt">0 kar · ~0 dtk</span>';
+    tb.innerHTML='<div class="gv-tgrp"><button type="button" class="gv-tbtn" data-ins="[Host]: ">+Host</button><button type="button" class="gv-tbtn" data-ins="[Tamu]: ">+Tamu</button><button type="button" class="gv-tbtn" data-ins="[Narator]: ">+Narator</button><button type="button" class="gv-tbtn" data-ins=" [jeda 500ms] ">+Jeda</button></div><div class="gv-tgrp"><span id="gv-cnt" class="gv-cnt">0 kar · ~0 dtk</span><button type="button" id="gv-clr-txt" class="gv-mbtn">Bersihkan</button></div>';
     ta.parentNode.insertBefore(tb,ta);
   }
   const vc=$("gv-voice");
