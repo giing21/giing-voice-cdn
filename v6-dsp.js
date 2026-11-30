@@ -1,10 +1,21 @@
 /* MULAI: v6-dsp.js */
 (function(W){"use strict";
 W.GVS=W.GVS||{};W.GVS._ok=W.GVS._ok||{};
-let ctx=null,bgmBuf=null;
+let ctx=null,bgmBuf=null,bgmScale=1;
 function getCtx(){if(!ctx)ctx=new(W.AudioContext||W.webkitAudioContext)();if(ctx.state==="suspended")ctx.resume();return ctx;}
-async function loadBGM(f){bgmBuf=await getCtx().decodeAudioData((await f.arrayBuffer()).slice(0));return bgmBuf;}
-function clearBGM(){bgmBuf=null;}
+function calcRms(buf){
+  const len=buf.length,c0=buf.getChannelData(0),c1=buf.numberOfChannels>1?buf.getChannelData(1):null;
+  let sm=0,n=0;
+  for(let i=0;i<len;i+=8){const v=c1?(c0[i]+c1[i])*0.5:c0[i];sm+=v*v;n++;}
+  return Math.sqrt(sm/(n||1))||0.12;
+}
+// Fix #4: Setarakan volume awal BGM otomatis (target RMS ~0.12) agar lagu keras tidak menelan vokal
+async function loadBGM(f){
+  bgmBuf=await getCtx().decodeAudioData((await f.arrayBuffer()).slice(0));
+  bgmScale=Math.max(0.18,Math.min(1.5,0.12/calcRms(bgmBuf)));
+  return bgmBuf;
+}
+function clearBGM(){bgmBuf=null;bgmScale=1;}
 function hasBGM(){return !!bgmBuf;}
 const EQP={
   bola:{hp:80,wF:175,wG:1.1,pF:2950,pG:1.9,th:-14,rt:2.4,lu:-14},coach:{hp:70,wF:155,wG:2.0,pF:2500,pG:1.6,th:-15,rt:2.2,lu:-14},
@@ -167,10 +178,11 @@ async function renderDSP(rawBuf,opt){
     const rLp=off.createBiquadFilter();rLp.type="lowpass";rLp.frequency.value=2900;const wet=off.createGain();wet.gain.value=0.03*vib;
     node.connect(dry).connect(master);node.connect(dL);dL.connect(mrg,0,0);node.connect(dR);dR.connect(mrg,0,1);mrg.connect(rLp).connect(wet).connect(master);
   }else node.connect(master);
-  // Fix #5: Fade-in BGM anti-spike di t=0 + ducking mulus + fade-out 350ms di akhir audio
+  // Fix #4: Auto-Level RMS + Mid-Scoop 2.5 kHz (-2.5 dB) agar ruang vokal bersih + ducking & fade-out
   if(bgmBuf&&opt.bgmVol>0&&prep.vad){
     const bs=off.createBufferSource();bs.buffer=bgmBuf;bs.loop=true;
-    const bg=off.createGain(),dur=rawBuf.duration,step=prep.win/inSr,vLo=opt.bgmVol*0.26,vHi=opt.bgmVol;
+    const bEq=off.createBiquadFilter();bEq.type="peaking";bEq.frequency.value=2500;bEq.Q.value=1.0;bEq.gain.value=-2.5;
+    const bg=off.createGain(),dur=rawBuf.duration,step=prep.win/inSr,vHi=opt.bgmVol*bgmScale,vLo=vHi*0.26;
     const tIn=Math.min(0.05,dur*0.15),foStart=Math.max(tIn,dur-Math.min(0.35,dur*0.25));
     const initSp=!!(prep.vad[0]||prep.vad[1]);
     bg.gain.setValueAtTime(0.001,0);
@@ -180,7 +192,7 @@ async function renderDSP(rawBuf,opt){
       bg.gain.linearRampToValueAtTime(prep.vad[f]?vLo:vHi,t);
     }
     if(dur>foStart)bg.gain.linearRampToValueAtTime(0.0001,dur);
-    bs.connect(bg).connect(off.destination);bs.start(0);
+    bs.connect(bEq).connect(bg).connect(off.destination);bs.start(0);
   }
   master.connect(off.destination);src.start(0);
   const p1=await off.startRendering();
