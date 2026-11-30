@@ -9,14 +9,24 @@ const VOICES={
   piper:[{id:"en_US-hfc_female-medium",l:"en",n:"Piper Female (EN)"},{id:"en_US-ryan-medium",l:"en",n:"Piper Ryan (EN)"},{id:"de_DE-thorsten-medium",l:"de",n:"Piper Thorsten (DE)"},{id:"zh_CN-huayan-medium",l:"zh",n:"Piper Huayan (ZH)"}],
   kokoro:[{id:"af_heart",l:"en",n:"Kokoro Heart (Wanita EN)"},{id:"am_michael",l:"en",n:"Kokoro Michael (Pria EN)"},{id:"jf_alpha",l:"ja",n:"Kokoro Alpha (JP)"},{id:"zf_xiaobei",l:"zh",n:"Kokoro Xiaobei (ZH)"}]
 };
-let bV=[],playOn=false,q=[],qi=0,koko=null,kDev="",useKey=false;
-const segCache=new Map();
+let bV=[],playOn=false,q=[],qi=0,koko=null,kDev="",useKey=false,cacheDur=0;
+const segCache=new Map(),MAX_CDUR=120;
 const dynImp=u=>new Function("p","return import(p)")(u);
-// Preconnect cepat ke server Vercel agar jabat tangan TLS selesai sebelum user menekan Render
 try{if(!document.querySelector('link[href="'+BASE+'"]')){const l=document.createElement("link");l.rel="preconnect";l.href=BASE;l.crossOrigin="";document.head.appendChild(l);}}catch(e){}
 
 function baseUrl(u){u=(u||"").trim();if(!u||/hf\.space|USERNAME-ANDA/i.test(u))u=BASE;return u.replace(/\/(tts|health|gemini)\/?$/,"").replace(/\/$/,"");}
-function putCache(k,b){if(segCache.size>24){const fk=segCache.keys().next().value;segCache.delete(fk);}segCache.set(k,b);}
+// Manajemen RAM aman HP: batasi total cache segmen maksimal 120 detik audio
+function putCache(k,b){
+  const dur=b&&b.duration?b.duration:5;
+  if(dur>45)return;
+  if(segCache.has(k)){cacheDur-=(segCache.get(k).duration||0);segCache.delete(k);}
+  segCache.set(k,b);cacheDur+=dur;
+  while((cacheDur>MAX_CDUR||segCache.size>28)&&segCache.size>1){
+    const fk=segCache.keys().next().value,old=segCache.get(fk);
+    cacheDur-=(old&&old.duration)||0;segCache.delete(fk);
+  }
+  if(cacheDur<0)cacheDur=0;
+}
 function apiHdr(withKey){return withKey?{"Content-Type":"application/json","X-Giing-Key":APP_KEY}:{"Content-Type":"application/json"};}
 async function postApi(url,body,sig){
   try{
@@ -79,7 +89,6 @@ function pcm24(ctx,b64){
   const i16=new Int16Array(u.buffer,0,u.length>>1),f=new Float32Array(i16.length);for(let i=0;i<i16.length;i++)f[i]=i16[i]/32768;
   const b=ctx.createBuffer(1,f.length,24000);b.copyToChannel(f,0);return b;
 }
-// Cek Server Cepat: tampilkan cache sesi 0 ms, sambil ping senyap di latar belakang
 function getCachedSrv(u){
   try{const c=JSON.parse(sessionStorage.getItem(SKEY)||"null");if(c&&c.u===baseUrl(u)&&Date.now()-c.t<180000){useKey=!!c.d.hardened;return c.d;}}catch(e){}
   return null;
@@ -183,36 +192,3 @@ W.GVS.eng={VOICES,getCachedSrv,checkServer,setBrowserVoices:v=>bV=v,getBrowserVo
 W.GVS._ok.eng=1;
 })(window);
 /* SELESAI: v6-eng.js */
-Set GEMINI_API_KEY di Vercel atau isi API Key di Pengaturan.");
-    return await ctx.decodeAudioData(await(await r.blob()).arrayBuffer());
-  }
-  const p="Speak in "+res.langName+" with a "+res.type.style+" tone: "+txt;
-  const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key="+encodeURIComponent(key),{method:"POST",headers:{"Content-Type":"application/json"},signal:sig,body:JSON.stringify({contents:[{parts:[{text:p}]}],generationConfig:{responseModalities:["AUDIO"],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:vId}}}}})});
-  const d=await r.json();if(!r.ok)throw new Error((d.error&&d.error.message)||"Gagal Gemini TTS.");
-  return pcm24(ctx,d.candidates[0].content.parts[0].inlineData.data);
-}
-async function genGemini(res,vid,key,cu,ctx,onS,sig){
-  if(!res.isDialog)return trimSil(ctx,await callGemOne(res.text,vid||"Kore",res,key,cu,ctx,sig));
-  const bs=[],gaps=[];
-  for(let i=0;i<res.segs.length;i++){
-    if(sig&&sig.aborted)throw new DOMException("Dibatalkan","AbortError");
-    const sg=res.segs[i];if(onS)onS("Render Gemini Dialog "+(i+1)+"/"+res.segs.length+"...",Math.round(15+((i+1)/res.segs.length)*50));
-    bs.push(await callGemOne(sg.t,resVoice("gemini",res.lang,vid||"Kore",sg),res,key,cu,ctx,sig));gaps.push(sg.gap||220);
-  }
-  return joinB(ctx,bs,gaps);
-}
-async function genPiper(res,vid,ctx){const m=await dynImp("https://cdn.jsdelivr.net/npm/@diffusionstudio/vits-web@1.0.3/+esm");return trimSil(ctx,await ctx.decodeAudioData(await(await m.predict({text:res.text,voiceId:vid||"en_US-hfc_female-medium"})).arrayBuffer()));}
-async function genKokoro(res,vid,ctx,gpuOn){
-  const want=gpuOn&&navigator.gpu?"webgpu":"wasm";
-  if(!koko||kDev!==want){
-    const m=await dynImp("https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/+esm");
-    try{koko=await m.KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX",{dtype:want==="webgpu"?"fp32":"q8",device:want});kDev=want;}
-    catch(e){koko=await m.KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX",{dtype:"q8",device:"wasm"});kDev="wasm";}
-  }
-  const o=await koko.generate(res.text,{voice:vid||"af_heart"}),b=ctx.createBuffer(1,o.audio.length,o.sampling_rate||24000);b.copyToChannel(o.audio,0);return trimSil(ctx,b);
-}
-W.GVS.eng={VOICES,checkServer,setBrowserVoices:v=>bV=v,getBrowserVoices:()=>bV,stopBrowser,playBrowser,genEdge,genGemini,genPiper,genKokoro};
-W.GVS._ok.eng=1;
-})(window);
-/* SELESAI: v6-eng.js */
-                      
