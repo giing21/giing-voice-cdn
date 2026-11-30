@@ -57,7 +57,10 @@ const UNITS=[
 function normalizeBase(c,lang){
   let f=0;const r=(re,fn)=>{const b=c;c=c.replace(re,fn);if(b!==c)f++;};
   if(lang!=="id"){r(/(\d+(?:[.,]\d+)?)\s*s\s*\/\s*km\b/gi,"$1 seconds per kilometer");r(/°\s?C\b/gi," degrees celsius");r(/°\s?F\b/gi," degrees fahrenheit");r(/->|→/g," to ");r(/<-|←/g," from ");return{c,f};}
-  // Fix #2: Ubah desimal bertitik (10.5 kg, 3.5 GB, 99.9%, 36.5°C) ke koma tanpa merusak ribuan (50.000), versi (v2.5), IP, atau jam (08.30)
+  // Fix #2: Tangkap rentang jam (08.00 - 21.00) & desimal 0.xxx (0.125 kg) sebelum aturan ribuan
+  const fmtJ=(h,m)=>"pukul "+(+h===0?"nol nol":trb(+h))+(+m>0?" lewat "+trb(+m)+" menit":"");
+  r(/\b([01]?\d|2[0-3])\.([0-5]\d)\s*(?:-|–|—|sampai(?:\s+dengan)?|s\.d\.|s\/d)\s*([01]?\d|2[0-3])\.([0-5]\d)\b/gi,(_,h1,m1,h2,m2)=>fmtJ(h1,m1)+" sampai "+fmtJ(h2,m2));
+  r(/(^|[^a-zA-Z\d.])0\.(\d{1,6})(?![.\d])/g,"$10,$2");
   r(/(^|[^a-zA-Z\d.])(\d+)\.(\d{1,2})(?![.\d])/g,(m,p,a,b)=>(a.length===2&&a[0]==="0"&&b.length===2)?m:(p+a+","+b));
   r(/\bRp\.?\s*(\d+(?:\.\d{3})*(?:,\d+)?)\s*(T|triliun|M|miliar|jt|juta|rb|ribu)\b/gi,(_,n,u)=>dec(n)+" "+SCL[u.toLowerCase()]+" rupiah");
   r(/\bRp\.?\s*(\d+(?:\.\d{3})*)(?:,(\d{1,2}))?(?!\d)/gi,(_,n,sn)=>trb(n.replace(/\./g,""))+" rupiah"+(sn&&Number(sn)?" "+trb(sn)+" sen":""));
@@ -70,7 +73,7 @@ function normalizeBase(c,lang){
   r(new RegExp(N+"\\s*°\\s*F\\b","gi"),(_,n)=>dec(n)+" derajat Fahrenheit");
   r(/\b(tanggal|tgl\.?)\s+(\d{1,2})\s*[-/]\s*(\d{1,2})\b/gi,(_,k,d,bl)=>{const bi=Number(bl);return"tanggal "+trb(d)+" "+(BLN[bi-1]||("bulan "+bl));});
   CHEM.forEach(x=>r(x[0],x[1]));DOC.forEach(x=>r(x[0],x[1]));UNITS.forEach(x=>r(x[0],x[1]));
-  r(/\b(\d{1,3}(?:\.\d{3})+)(,\d+)?\b/g,(_,a,b)=>dec(a+(b||"")));
+  r(/\b([1-9]\d{0,2}(?:\.\d{3})+)(,\d+)?\b/g,(_,a,b)=>dec(a+(b||"")));
   r(/\bdi\s+(hitung|tambah|kurang|bagi|kali|dapatkan|dapat|ambil|beli|jual|buat|tonton|mainkan|pakai|kirim|tulis|baca|lihat|cek|pilih|ubah|ganti|simpan|hapus|kasih|kasi|beri|berikan|bawa|taruh|ajak|potong|masukkan)\b/gi,"di$1");
   r(/\b([a-z]{3,})\s+nya\b/gi,"$1nya");r(/\bpoints?\b/gi,"poin");r(/\bscores?\b/gi,"skor");
   r(/\byg\b/gi,"yang");r(/\bdgn\b/gi,"dengan");r(/\bbgt\b/gi,"banget");r(/\bkrn\b/gi,"karena");
