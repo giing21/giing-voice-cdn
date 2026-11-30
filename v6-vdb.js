@@ -9,7 +9,6 @@ function vLoad(){
   if(_db)return _db;
   try{const d=JSON.parse(localStorage.getItem(VKEY)||"{}");_db=d&&d.w?d:{w:{},v:SCHEMA_V};}
   catch(e){_db={w:{},v:SCHEMA_V};}
-  // Migrasi v2: bersihkan otomatis aturan cp:1 lama yg berpotensi false-positive (aturan manual & editan pratinjau tetap utuh!)
   if((_db.v||1)<SCHEMA_V){
     let dirty=false;
     Object.keys(_db.w).forEach(k=>{if(_db.w[k]&&_db.w[k].cp===1){delete _db.w[k];dirty=true;}});
@@ -115,14 +114,36 @@ function exportJSON(){
   a.href=u;a.download="kamus-ai-giing.json";document.body.appendChild(a);a.click();
   setTimeout(()=>{a.remove();URL.revokeObjectURL(u);},500);
 }
+// Fix #6: Impor & gabungkan kamus-ai-giing.json tanpa menimpa kata manual yang sudah ada
+async function importJSON(file,onUpdate){
+  try{
+    const obj=JSON.parse(await file.text());
+    if(!obj||typeof obj.w!=="object")throw new Error("Format tidak valid");
+    const d=vLoad();let n=0;
+    Object.keys(obj.w).slice(0,MAX_W).forEach(rk=>{
+      const k=String(rk||"").trim().toLowerCase().slice(0,32),it=obj.w[rk];
+      if(k.length<2||!it||typeof it!=="object")return;
+      const say=typeof it.s==="string"?it.s.trim().slice(0,64):"";
+      const ex=d.w[k];
+      if(!ex){d.w[k]={c:Math.max(1,+it.c||1),d:String(it.d||"normal").slice(0,20),l:String(it.l||"id").slice(0,8),s:say};n++;}
+      else if(say&&!ex.s){ex.s=say;ex.c=Math.max(2,(ex.c||0)+1);n++;}
+    });
+    vSave(d);refreshUI();
+    if(onUpdate)onUpdate("Impor selesai: "+n+" kosakata baru ditambahkan!");
+  }catch(e){if(onUpdate)onUpdate("Gagal impor JSON: pastikan file kamus-ai-giing.json valid.");}
+}
 function refreshUI(){const el=document.getElementById("gv-vdb-st");if(!el)return;const s=stats();el.textContent="Memori AI Copilot: "+s.total+" kata ("+s.custom+" koreksi tersimpan)";}
 function mountUI(onUpdate){
   const box=document.getElementById("gv-prv-box");if(!box||document.getElementById("gv-vdb-bar"))return refreshUI();
   const d=document.createElement("div");d.id="gv-vdb-bar";d.style.cssText="margin-top:7px;padding-top:7px;border-top:1px dashed #7dd3fc;font-size:11px";
-  d.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px"><strong id="gv-vdb-st" style="color:#0369a1">Memori AI Copilot: 0 kata</strong><div><button type="button" id="gv-vdb-exp" style="background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc;border-radius:5px;padding:2px 7px;font-size:10px;font-weight:700;cursor:pointer;margin-right:4px">Ekspor</button><button type="button" id="gv-vdb-clr" class="gv-mbtn">Hapus</button></div></div>'+
+  const bSt="background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc;border-radius:5px;padding:2px 7px;font-size:10px;font-weight:700;cursor:pointer;margin-right:4px";
+  d.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px"><strong id="gv-vdb-st" style="color:#0369a1">Memori AI Copilot: 0 kata</strong><div><button type="button" id="gv-vdb-imp" style="'+bSt+'">Impor</button><input type="file" id="gv-vdb-fi" accept=".json,application/json" style="display:none"><button type="button" id="gv-vdb-exp" style="'+bSt+'">Ekspor</button><button type="button" id="gv-vdb-clr" class="gv-mbtn">Hapus</button></div></div>'+
     '<div style="display:flex;gap:5px;flex-wrap:wrap"><input id="gv-vdb-w" class="gv-in" style="flex:1;min-width:95px;padding:5px 7px" placeholder="Kata (mis. hrus / kincan)"><input id="gv-vdb-s" class="gv-in" style="flex:1;min-width:110px;padding:5px 7px" placeholder="Perbaikan (mis. harus)"><button type="button" id="gv-vdb-add" style="background:#0284c7;color:#fff;border:none;border-radius:6px;padding:5px 10px;font-size:11px;font-weight:700;cursor:pointer">+Simpan</button></div>';
   box.appendChild(d);
   document.getElementById("gv-vdb-add").onclick=()=>{const w=document.getElementById("gv-vdb-w"),s=document.getElementById("gv-vdb-s");if(addManual(w.value,s.value)){w.value="";s.value="";if(onUpdate)onUpdate("Kosakata disimpan ke Memori AI!");}};
+  const fi=document.getElementById("gv-vdb-fi");
+  document.getElementById("gv-vdb-imp").onclick=()=>fi.click();
+  fi.onchange=async()=>{const f=fi.files&&fi.files[0];fi.value="";if(f)await importJSON(f,onUpdate);};
   document.getElementById("gv-vdb-exp").onclick=exportJSON;
   document.getElementById("gv-vdb-clr").onclick=()=>{clear();if(onUpdate)onUpdate("Memori AI dikosongkan.");};
   refreshUI();
