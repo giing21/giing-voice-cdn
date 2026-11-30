@@ -90,7 +90,19 @@ function pcm24(ctx,b64){
   for(let i=0;i<i16.length;i++)f[i]=i16[i]/32768;
   const b=ctx.createBuffer(1,f.length,24000);b.copyToChannel(f,0);return b;
 }
-async function checkServer(u){try{const r=await fetch(baseUrl(u)+"/health",{mode:"cors"});return r.ok?await r.json():null;}catch(e){return null;}}
+async function checkServer(u){
+  const ep=baseUrl(u)+"/health";
+  for(let a=0;a<2;a++){
+    const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),5500);
+    try{
+      const r=await fetch(ep,{mode:"cors",signal:ac.signal});
+      clearTimeout(tm);
+      if(r.ok)return await r.json();
+    }catch(e){clearTimeout(tm);}
+  }
+  return null;
+}
+
 function stopBrowser(){playOn=false;q=[];qi=0;W.GVS._u=null;if(W.speechSynthesis)try{W.speechSynthesis.cancel();}catch(e){}}
 function playBrowser(res,vn,rt,pt,onP,onD,onE){
   const S=W.speechSynthesis;if(!S)return onE("Browser tidak mendukung suara lokal.");
