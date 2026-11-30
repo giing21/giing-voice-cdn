@@ -9,7 +9,6 @@ const VOICES={
   piper:[{id:"en_US-hfc_female-medium",l:"en",n:"Piper Female (EN)"},{id:"en_US-ryan-medium",l:"en",n:"Piper Ryan (EN)"},{id:"de_DE-thorsten-medium",l:"de",n:"Piper Thorsten (DE)"},{id:"zh_CN-huayan-medium",l:"zh",n:"Piper Huayan (ZH)"}],
   kokoro:[{id:"af_heart",l:"en",n:"Kokoro Heart (Wanita EN)"},{id:"am_michael",l:"en",n:"Kokoro Michael (Pria EN)"},{id:"jf_alpha",l:"ja",n:"Kokoro Alpha (JP)"},{id:"zf_xiaobei",l:"zh",n:"Kokoro Xiaobei (ZH)"}]
 };
-// Fix #4: Default useKey = true agar render pertama langsung lolos tanpa buang 1x HTTP 403
 let bV=[],playOn=false,q=[],qi=0,koko=null,kDev="",piperMod=null,useKey=true,cacheDur=0;
 const segCache=new Map(),MAX_CDUR=120;
 const dynImp=u=>new Function("p","return import(p)")(u);
@@ -161,8 +160,9 @@ async function genEdge(res,vid,cu,rt,pt,ctx,onS,cpuOn,antiBot,sig){
   await Promise.all(Array.from({length:Math.min(conc,segs.length)},worker));
   return joinB(ctx,bs,gaps);
 }
+// Fix #7: Sertakan res.lang dalam kunci cache Gemini
 async function callGemOne(txt,vId,res,key,cu,ctx,sig){
-  const ck="G|"+vId+"|"+res.type.style+"|"+txt;if(segCache.has(ck))return segCache.get(ck);
+  const ck="G|"+vId+"|"+(res.lang||"id")+"|"+res.type.style+"|"+txt;if(segCache.has(ck))return segCache.get(ck);
   let outBuf=null;
   if(!key){
     const r=await postApi(baseUrl(cu)+"/gemini",JSON.stringify({text:txt,voice:vId,style:res.type.style,lang:res.langName}),sig);
@@ -187,7 +187,6 @@ async function genGemini(res,vid,key,cu,ctx,onS,sig){
   }
   return joinB(ctx,bs,gaps);
 }
-// Fix #3: Piper & Kokoro mendukung multi-segmen, jeda [jeda], progres & batal via Stop
 async function genPiper(res,vid,ctx,onS,sig){
   const vId=vid||"en_US-hfc_female-medium",segs=splitFit(res.segs&&res.segs.length?res.segs:[{t:res.text,gap:160}],420);
   if(sig&&sig.aborted)throw new DOMException("Dibatalkan","AbortError");
@@ -206,8 +205,10 @@ async function genPiper(res,vid,ctx,onS,sig){
   }
   return joinB(ctx,bs,gaps);
 }
-async function genKokoro(res,vid,ctx,gpuOn,onS,sig){
-  const vId=vid||"af_heart",segs=splitFit(res.segs&&res.segs.length?res.segs:[{t:res.text,gap:160}],350);
+// Fix #7: Teruskan slider kecepatan (speed) ke Kokoro-82M
+async function genKokoro(res,vid,ctx,gpuOn,onS,sig,rt){
+  const vId=vid||"af_heart",spd=Math.max(0.6,Math.min(1.6,+rt||1));
+  const segs=splitFit(res.segs&&res.segs.length?res.segs:[{t:res.text,gap:160}],350);
   if(sig&&sig.aborted)throw new DOMException("Dibatalkan","AbortError");
   const want=gpuOn&&navigator.gpu?"webgpu":"wasm";
   if(!koko||kDev!==want){
@@ -219,11 +220,11 @@ async function genKokoro(res,vid,ctx,gpuOn,onS,sig){
   const bs=[],gaps=[];
   for(let i=0;i<segs.length;i++){
     if(sig&&sig.aborted)throw new DOMException("Dibatalkan","AbortError");
-    const sg=segs[i],ck="K|"+vId+"|"+sg.t;
+    const sg=segs[i],ck="K|"+vId+"|"+spd.toFixed(2)+"|"+sg.t;
     if(segCache.has(ck)){bs.push(segCache.get(ck));}
     else{
       if(onS)onS("Render Kokoro "+(i+1)+"/"+segs.length+"...",Math.round(22+((i+1)/segs.length)*43));
-      const o=await koko.generate(sg.t,{voice:vId}),b=ctx.createBuffer(1,o.audio.length,o.sampling_rate||24000);
+      const o=await koko.generate(sg.t,{voice:vId,speed:spd}),b=ctx.createBuffer(1,o.audio.length,o.sampling_rate||24000);
       b.copyToChannel(o.audio,0);putCache(ck,b);bs.push(b);
     }
     gaps.push(sg.gap||160);
