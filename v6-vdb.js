@@ -3,11 +3,16 @@
 W.GVS=W.GVS||{};W.GVS._ok=W.GVS._ok||{};
 const VKEY="gvs_vdb1",MAX_W=600;
 const STOP=new Set("yang,dan,di,ke,dari,ini,itu,untuk,dengan,tidak,saya,kamu,kita,mereka,bisa,pada,juga,atau,karena,sudah,belum,ada,akan,jadi,kalau,tapi,sama,lebih,sangat,oleh,dalam,sebagai,adalah,buat,bikin,lagi,mau,aja,aku,gue,gua,dia,nya,apa,siapa,kapan,dimana,kenapa,gimana,bagaimana,semua,banyak,sedikit,hari,waktu,tahun,bulan,orang,kata,teks,suara,the,and,is,are,to,of,in,for,with,you,this,that,have,from,not,can,will".split(","));
-let _ver=1,_rules=null,_validCache=null;
+let _ver=1,_db=null,_rules=null,_validCache=null;
 
-function vLoad(){try{const d=JSON.parse(localStorage.getItem(VKEY)||"{}");return d&&d.w?d:{w:{}};}catch(e){return{w:{}};}}
+function vLoad(){
+  if(_db)return _db;
+  try{const d=JSON.parse(localStorage.getItem(VKEY)||"{}");_db=d&&d.w?d:{w:{}};}
+  catch(e){_db={w:{}};}
+  return _db;
+}
 function vSave(d){
-  const ks=Object.keys(d.w);
+  _db=d;const ks=Object.keys(d.w);
   if(ks.length>MAX_W){
     ks.sort((a,b)=>((d.w[b].s?100:0)+(d.w[b].c||0))-((d.w[a].s?100:0)+(d.w[a].c||0)))
       .slice(MAX_W).forEach(k=>delete d.w[k]);
@@ -97,7 +102,7 @@ function addManual(word,say,dom,lang){
   d.w[k]=ex;vSave(d);refreshUI();return true;
 }
 function stats(){const d=vLoad(),ks=Object.keys(d.w);return{total:ks.length,custom:ks.filter(k=>d.w[k]&&d.w[k].s).length};}
-function clear(){try{localStorage.removeItem(VKEY);}catch(e){}_ver++;_rules=null;_validCache=null;refreshUI();}
+function clear(){_db={w:{}};try{localStorage.removeItem(VKEY);}catch(e){}_ver++;_rules=null;_validCache=null;refreshUI();}
 function exportJSON(){
   const b=new Blob([JSON.stringify(vLoad(),null,2)],{type:"application/json"}),u=URL.createObjectURL(b),a=document.createElement("a");
   a.href=u;a.download="kamus-ai-giing.json";document.body.appendChild(a);a.click();
@@ -115,8 +120,8 @@ function mountUI(onUpdate){
   document.getElementById("gv-vdb-clr").onclick=()=>{clear();if(onUpdate)onUpdate("Memori AI dikosongkan.");};
   refreshUI();
 }
+vLoad();
 W.GVS.vdb={applyVocab,scoreDom,scoreLang,learn,addManual,stats,clear,mountUI,getValidWords,hasWord,ver:()=>_ver};
 W.GVS._ok.vdb=1;
 })(window);
 /* SELESAI: v6-vdb.js */
-          
