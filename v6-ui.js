@@ -51,7 +51,7 @@ async function encode(buf,cpuOn,onP){
 }
 W.GVS.mp3={encode};
 
-/* Smooth FPS UI & Kotak Pratinjau AI Copilot */
+/* Smooth FPS UI, Bar Cepat Dialog, Penghitung Durasi & Tombol Tes Suara */
 let raf=0,targetFps=60,curP=0,tgtP=0,uBusy=false,gpuOn=true,tTimer=null,fCnt=0,fLast=0,lastDraw=0,ph=0,hasGpu=false;
 try{const tc=document.createElement("canvas");hasGpu=!!(navigator.gpu||tc.getContext("webgl2")||tc.getContext("webgl"));}catch(e){}
 function toast(msg){
@@ -84,12 +84,30 @@ function wakeLoop(){
 }
 function mountUI(){
   const $=id=>document.getElementById(id),AI=W.GVS.ai;
+  if(!$("gv-u6-css")){
+    const st=document.createElement("style");st.id="gv-u6-css";
+    st.textContent=".gv-tbar{display:flex;justify-content:space-between;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:6px}.gv-tgrp{display:flex;gap:4px;flex-wrap:wrap}.gv-tbtn{background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;border-radius:6px;padding:3px 7px;font-size:10px;font-weight:700;cursor:pointer}.gv-tbtn:active{transform:scale(.95)}.gv-cnt{font-size:10px;color:#64748b;font-weight:700}.gv-vrow{display:flex;gap:5px;align-items:stretch}.gv-vrow select{flex:1;min-width:0}.gv-tst{background:#0284c7;color:#fff;border:none;border-radius:8px;padding:0 10px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap}.gv-tst:disabled{opacity:.45}.gv-sh{background:#0284c7!important;border:none;cursor:pointer;margin-left:6px}";
+    document.head.appendChild(st);
+  }
+  const ta=$("gv-txt");
+  if(ta&&!$("gv-tbar")){
+    const tb=document.createElement("div");tb.id="gv-tbar";tb.className="gv-tbar";
+    tb.innerHTML='<div class="gv-tgrp"><button type="button" class="gv-tbtn" data-ins="[Host]: ">+Host</button><button type="button" class="gv-tbtn" data-ins="[Tamu]: ">+Tamu</button><button type="button" class="gv-tbtn" data-ins="[Narator]: ">+Narator</button><button type="button" class="gv-tbtn" data-ins=" [jeda 500ms] ">+Jeda</button></div><span id="gv-cnt" class="gv-cnt">0 kar · ~0 dtk</span>';
+    ta.parentNode.insertBefore(tb,ta);
+  }
+  const vc=$("gv-voice");
+  if(vc&&!$("gv-tst")){
+    const wr=document.createElement("div");wr.className="gv-vrow";
+    vc.parentNode.insertBefore(wr,vc);wr.appendChild(vc);
+    const bt=document.createElement("button");bt.type="button";bt.id="gv-tst";bt.className="gv-tst";bt.textContent="Tes";
+    wr.appendChild(bt);
+  }
   const aiBar=document.querySelector("#gv-app .gv-ai");
   if(aiBar&&!$("gv-prv-box")){
     const dt=document.createElement("details");dt.id="gv-prv-box";dt.className="gv-prv";
     dt.innerHTML='<summary>Pratinjau AI Copilot &amp; Edit Teks <span id="gv-prv-tag">(Otomatis)</span></summary>'+
       '<textarea id="gv-prev" class="gv-pta" placeholder="Hasil koreksi AI Copilot tampil di sini. Edit manual otomatis disimpan ke memori AI..."></textarea>'+
-      '<div class="gv-phint">Dialog Multi-Suara: tulis <b>[Host]: Halo!</b> lalu baris baru <b>[Tamu]: Hai!</b> · Copilot otomatis membenahi kata kurang huruf (hrus, mlas, kureng, btuh).</div>';
+      '<div class="gv-phint">Gunakan tombol <b>+Host / +Tamu / +Jeda</b> di atas untuk dialog 2–4 suara &amp; jeda cepat.</div>';
     aiBar.parentNode.insertBefore(dt,aiBar.nextSibling);
   }
   const lg=$("gv-lang");
@@ -123,4 +141,3 @@ W.GVS.ui={mount:mountUI,toast,setLoad,setPerf};
 W.GVS._ok.ui=1;
 })(window);
 /* SELESAI: v6-ui.js */
-                        
