@@ -4,6 +4,8 @@ W.GVS=W.GVS||{};W.GVS._ok=W.GVS._ok||{};
 let ctx=null,bgmBuf=null;
 function getCtx(){if(!ctx)ctx=new(W.AudioContext||W.webkitAudioContext)();if(ctx.state==="suspended")ctx.resume();return ctx;}
 async function loadBGM(f){bgmBuf=await getCtx().decodeAudioData((await f.arrayBuffer()).slice(0));return bgmBuf;}
+function clearBGM(){bgmBuf=null;}
+function hasBGM(){return !!bgmBuf;}
 const EQP={
   bola:{hp:80,wF:175,wG:1.1,pF:2950,pG:1.9,th:-14,rt:2.4,lu:-14},coach:{hp:70,wF:155,wG:2.0,pF:2500,pG:1.6,th:-15,rt:2.2,lu:-14},
   trailer:{hp:55,wF:125,wG:3.0,pF:2300,pG:1.1,th:-14,rt:2.2,lu:-14},singer:{hp:80,wF:180,wG:1.2,pF:2850,pG:1.6,th:-15,rt:2.1,lu:-14},
@@ -12,16 +14,21 @@ const EQP={
   tutorial:{hp:72,wF:175,wG:1.1,pF:2650,pG:1.3,th:-14,rt:1.9,lu:-16},normal:{hp:68,wF:170,wG:1.2,pF:2650,pG:1.2,th:-14,rt:1.9,lu:-14}
 };
 const C_MAJ=[0,2,4,5,7,9,11],C_ROB=[0,7];
-function estF0(d,st,win,sr){
-  const len=d.length,lStep=sr>32000?3:2,iStep=sr>32000?4:3;
-  let e=0,c=0;for(let i=0;i<win&&st+i<len;i+=2){const v=d[st+i];e+=v*v;c++;}
+// Fix #4: Estimasi nada dari campuran L+R agar vokal stereo kanan-kiri tetap akurat
+function estF0(dL,dR,st,win,sr){
+  const len=dL.length,lStep=sr>32000?3:2,iStep=sr>32000?4:3,isSt=dL!==dR;
+  let e=0,c=0;for(let i=0;i<win&&st+i<len;i+=2){const idx=st+i,v=isSt?(dL[idx]+dR[idx])*0.5:dL[idx];e+=v*v;c++;}
   if(Math.sqrt(e/(c||1))<0.011)return 0;
   const lo=Math.floor(sr/380),hi=Math.min(win-4,Math.floor(sr/82));
   let bestLag=0,bestR=0.40;
   for(let lag=lo;lag<=hi;lag+=lStep){
     const mx=Math.min(win-lag,len-st-lag);if(mx<20)continue;
     let num=0,d1=0,d2=0;
-    for(let i=0;i<mx;i+=iStep){const a=d[st+i],b=d[st+i+lag];num+=a*b;d1+=a*a;d2+=b*b;}
+    for(let i=0;i<mx;i+=iStep){
+      const p1=st+i,p2=p1+lag;
+      const a=isSt?(dL[p1]+dR[p1])*0.5:dL[p1],b=isSt?(dL[p2]+dR[p2])*0.5:dL[p2];
+      num+=a*b;d1+=a*a;d2+=b*b;
+    }
     const r=num/(Math.sqrt(d1*d2)+1e-9);if(r>bestR){bestR=r;bestLag=lag;}
   }
   return bestLag?(sr/bestLag):0;
@@ -32,43 +39,43 @@ function snapRatio(f0,scale,str){
   return Math.max(0.74,Math.min(1.36,Math.pow(2,((best-m)*str)/12)));
 }
 function addG(inp,out,nrm,win,pos,rat,amp){
-  const W=win.length,half=W>>1,len=inp.length;
-  for(let j=0;j<W;j++){
+  const wN=win.length,half=wN>>1,len=inp.length;
+  for(let j=0;j<wN;j++){
     const o=pos-half+j;if(o<0||o>=len)continue;
     const idx=pos+(j-half)*rat,i0=Math.floor(idx);if(i0<0||i0+1>=len)continue;
     const fr=idx-i0,w=win[j];
     out[o]+=(inp[i0]*(1-fr)+inp[i0+1]*fr)*w*amp;nrm[o]+=w*amp;
   }
 }
-// Async Chunked Auto-Tune: beri napas UI tiap 80 blok agar upload 2-5 menit tetap 60 FPS tanpa freeze
+// Async Chunked True-Stereo Auto-Tune (kanal kiri & kanan diproses utuh)
 async function applyAutoTune(buf,mode,onP){
   if(!mode||mode==="off")return buf;
-  const sr=buf.sampleRate,len=buf.length,inp=buf.getChannelData(0);
-  const W=Math.max(256,Math.floor(sr*0.036)&~1),hop=W>>1,win=new Float32Array(W);
-  for(let j=0;j<W;j++)win[j]=0.5*(1-Math.cos(2*Math.PI*j/(W-1)));
+  const sr=buf.sampleRate,len=buf.length,inL=buf.getChannelData(0),inR=buf.numberOfChannels>1?buf.getChannelData(1):inL;
+  const winN=Math.max(256,Math.floor(sr*0.036)&~1),hop=winN>>1,win=new Float32Array(winN);
+  for(let j=0;j<winN;j++)win[j]=0.5*(1-Math.cos(2*Math.PI*j/(winN-1)));
   const oL=new Float32Array(len),oR=new Float32Array(len),nL=new Float32Array(len),nR=new Float32Array(len);
   const sc=mode==="robot"?C_ROB:C_MAJ,str=mode==="robot"?1.0:(mode==="studio"?0.88:0.68),smK=mode==="robot"?1.0:0.48;
   let sm=1.0,hops=0;
   for(let pos=0;pos<len;pos+=hop){
-    const f0=estF0(inp,Math.max(0,pos-(W>>1)),W,sr);
+    const f0=estF0(inL,inR,Math.max(0,pos-(winN>>1)),winN,sr);
     let r=1.0;
     if(f0>0){r=mode==="robot"?Math.max(0.65,Math.min(1.5,130.81*(f0>185?2:1)/f0)):snapRatio(f0,sc,str);}
     sm+=(r-sm)*smK;
     if(mode==="soft"){
-      addG(inp,oL,nL,win,pos,sm,0.78);addG(inp,oR,nR,win,pos,sm,0.78);
-      addG(inp,oL,nL,win,pos,sm*1.008,0.28);addG(inp,oR,nR,win,pos,sm*0.992,0.28);
+      addG(inL,oL,nL,win,pos,sm,0.78);addG(inR,oR,nR,win,pos,sm,0.78);
+      addG(inL,oL,nL,win,pos,sm*1.008,0.28);addG(inR,oR,nR,win,pos,sm*0.992,0.28);
     }else if(mode==="studio"){
-      addG(inp,oL,nL,win,pos,sm,0.68);addG(inp,oR,nR,win,pos,sm,0.68);
-      addG(inp,oL,nL,win,pos,sm*1.498,0.28);addG(inp,oR,nR,win,pos,sm*0.50,0.34);
-      addG(inp,oL,nL,win,pos,sm*1.011,0.24);addG(inp,oR,nR,win,pos,sm*0.989,0.24);
+      addG(inL,oL,nL,win,pos,sm,0.68);addG(inR,oR,nR,win,pos,sm,0.68);
+      addG(inL,oL,nL,win,pos,sm*1.498,0.28);addG(inR,oR,nR,win,pos,sm*0.50,0.34);
+      addG(inL,oL,nL,win,pos,sm*1.011,0.24);addG(inR,oR,nR,win,pos,sm*0.989,0.24);
     }else{
-      addG(inp,oL,nL,win,pos,sm,1.0);addG(inp,oR,nR,win,pos,sm,1.0);
+      addG(inL,oL,nL,win,pos,sm,1.0);addG(inR,oR,nR,win,pos,sm,1.0);
     }
     if(++hops%80===0){if(onP)onP(Math.round((pos/len)*100));await new Promise(rs=>setTimeout(rs,0));}
   }
   const out=getCtx().createBuffer(2,len,sr),dL=out.getChannelData(0),dR=out.getChannelData(1),wC3=2*Math.PI*130.81/sr;
   for(let i=0;i<len;i++){
-    let vL=nL[i]>1e-4?oL[i]/nL[i]:inp[i],vR=nR[i]>1e-4?oR[i]/nR[i]:inp[i];
+    let vL=nL[i]>1e-4?oL[i]/nL[i]:inL[i],vR=nR[i]>1e-4?oR[i]/nR[i]:inR[i];
     if(mode==="robot"){
       const car=0.62+0.38*Math.sin(wC3*i)+0.22*Math.sin(wC3*2*i);
       vL=vL*0.45+(vL*car)*0.85;vR=vR*0.45+(vR*car)*0.85;
@@ -78,8 +85,9 @@ async function applyAutoTune(buf,mode,onP){
   return out;
 }
 function fastVAD(buf,doGate){
-  const sr=buf.sampleRate,len=buf.length,ch=buf.numberOfChannels,win=Math.floor(sr*0.025),fr=Math.ceil(len/win),rms=new Float32Array(fr),s0=buf.getChannelData(0);
-  for(let f=0;f<fr;f++){let sm=0,cnt=0,s=f*win,e=Math.min(len,s+win);for(let i=s;i<e;i+=4){sm+=s0[i]*s0[i];cnt++;}rms[f]=Math.sqrt(sm/(cnt||1));}
+  const sr=buf.sampleRate,len=buf.length,ch=buf.numberOfChannels,win=Math.floor(sr*0.025),fr=Math.ceil(len/win),rms=new Float32Array(fr);
+  const s0=buf.getChannelData(0),s1=ch>1?buf.getChannelData(1):null;
+  for(let f=0;f<fr;f++){let sm=0,cnt=0,s=f*win,e=Math.min(len,s+win);for(let i=s;i<e;i+=4){const v=s1?(s0[i]+s1[i])*0.5:s0[i];sm+=v*v;cnt++;}rms[f]=Math.sqrt(sm/(cnt||1));}
   const srt=Array.from(rms).sort((a,b)=>a-b),thr=Math.max(0.009,(srt[Math.floor(srt.length*0.18)]||0.002)*1.85),vad=new Float32Array(fr);
   for(let f=0;f<fr;f++)vad[f]=rms[f]>thr?1:0;
   if(!doGate)return{buffer:buf,vad,win};
@@ -174,7 +182,7 @@ async function renderDSP(rawBuf,opt){
     W.GVS.dsp.lastLufs={before:+cur.toFixed(1),target};return applyMaster(p1,cur,target);
   }catch(e){return p1;}
 }
-W.GVS.dsp={getCtx,loadBGM,renderDSP,lastLufs:null};
+W.GVS.dsp={getCtx,loadBGM,clearBGM,hasBGM,renderDSP,lastLufs:null};
 W.GVS._ok.dsp=1;
 })(window);
 /* SELESAI: v6-dsp.js */
