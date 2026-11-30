@@ -9,7 +9,8 @@ const VOICES={
   piper:[{id:"en_US-hfc_female-medium",l:"en",n:"Piper Female (EN)"},{id:"en_US-ryan-medium",l:"en",n:"Piper Ryan (EN)"},{id:"de_DE-thorsten-medium",l:"de",n:"Piper Thorsten (DE)"},{id:"zh_CN-huayan-medium",l:"zh",n:"Piper Huayan (ZH)"}],
   kokoro:[{id:"af_heart",l:"en",n:"Kokoro Heart (Wanita EN)"},{id:"am_michael",l:"en",n:"Kokoro Michael (Pria EN)"},{id:"jf_alpha",l:"ja",n:"Kokoro Alpha (JP)"},{id:"zf_xiaobei",l:"zh",n:"Kokoro Xiaobei (ZH)"}]
 };
-let bV=[],playOn=false,q=[],qi=0,koko=null,kDev="",useKey=false,cacheDur=0;
+// Fix #4: Default useKey = true agar render pertama langsung lolos tanpa buang 1x HTTP 403
+let bV=[],playOn=false,q=[],qi=0,koko=null,kDev="",piperMod=null,useKey=true,cacheDur=0;
 const segCache=new Map(),MAX_CDUR=120;
 const dynImp=u=>new Function("p","return import(p)")(u);
 try{if(!document.querySelector('link[href="'+BASE+'"]')){const l=document.createElement("link");l.rel="preconnect";l.href=BASE;l.crossOrigin="";document.head.appendChild(l);}}catch(e){}
@@ -74,6 +75,21 @@ function joinB(ctx,ls,gaps){
         d[off+k]=Math.max(-0.98,Math.min(0.98,d[off+k]+s[k]*g));
       }
     }
+  });
+  return out;
+}
+function splitFit(segs,maxLen){
+  const out=[];
+  segs.forEach(sg=>{
+    let rest=(sg.t||"").trim();
+    while(rest.length>maxLen){
+      let cut=rest.lastIndexOf(",",maxLen);
+      if(cut<maxLen*0.5)cut=rest.lastIndexOf(" ",maxLen);
+      if(cut<maxLen*0.3)cut=maxLen;
+      out.push({t:rest.slice(0,cut+1).trim(),gap:130,spk:sg.spk,gen:sg.gen});
+      rest=rest.slice(cut+1).trim();
+    }
+    if(rest)out.push({t:rest,gap:sg.gap||160,spk:sg.spk,gen:sg.gen});
   });
   return out;
 }
@@ -160,7 +176,6 @@ async function callGemOne(txt,vId,res,key,cu,ctx,sig){
   }
   putCache(ck,outBuf);return outBuf;
 }
-// Fix #1: Render per segmen juga untuk narasi panjang (anti terpotong batas 1500 karakter server)
 async function genGemini(res,vid,key,cu,ctx,onS,sig){
   const segs=res.segs&&res.segs.length?res.segs:[{t:res.text,gap:200}];
   if(!res.isDialog&&segs.length===1&&segs[0].t.length<=1350)return trimSil(ctx,await callGemOne(segs[0].t,vid||"Kore",res,key,cu,ctx,sig));
@@ -172,22 +187,48 @@ async function genGemini(res,vid,key,cu,ctx,onS,sig){
   }
   return joinB(ctx,bs,gaps);
 }
-async function genPiper(res,vid,ctx){
-  const vId=vid||"en_US-hfc_female-medium",ck="P|"+vId+"|"+res.text;if(segCache.has(ck))return segCache.get(ck);
-  const m=await dynImp("https://cdn.jsdelivr.net/npm/@diffusionstudio/vits-web@1.0.3/+esm");
-  const b=trimSil(ctx,await ctx.decodeAudioData(await(await m.predict({text:res.text,voiceId:vId})).arrayBuffer()));
-  putCache(ck,b);return b;
+// Fix #3: Piper & Kokoro mendukung multi-segmen, jeda [jeda], progres & batal via Stop
+async function genPiper(res,vid,ctx,onS,sig){
+  const vId=vid||"en_US-hfc_female-medium",segs=splitFit(res.segs&&res.segs.length?res.segs:[{t:res.text,gap:160}],420);
+  if(sig&&sig.aborted)throw new DOMException("Dibatalkan","AbortError");
+  if(!piperMod){if(onS)onS("Memuat mesin Piper lokal...",18);piperMod=await dynImp("https://cdn.jsdelivr.net/npm/@diffusionstudio/vits-web@1.0.3/+esm");}
+  const bs=[],gaps=[];
+  for(let i=0;i<segs.length;i++){
+    if(sig&&sig.aborted)throw new DOMException("Dibatalkan","AbortError");
+    const sg=segs[i],ck="P|"+vId+"|"+sg.t;
+    if(segCache.has(ck)){bs.push(segCache.get(ck));}
+    else{
+      if(onS)onS("Render Piper "+(i+1)+"/"+segs.length+"...",Math.round(20+((i+1)/segs.length)*45));
+      const b=await ctx.decodeAudioData(await(await piperMod.predict({text:sg.t,voiceId:vId})).arrayBuffer());
+      putCache(ck,b);bs.push(b);
+    }
+    gaps.push(sg.gap||160);
+  }
+  return joinB(ctx,bs,gaps);
 }
-async function genKokoro(res,vid,ctx,gpuOn){
-  const vId=vid||"af_heart",ck="K|"+vId+"|"+res.text;if(segCache.has(ck))return segCache.get(ck);
+async function genKokoro(res,vid,ctx,gpuOn,onS,sig){
+  const vId=vid||"af_heart",segs=splitFit(res.segs&&res.segs.length?res.segs:[{t:res.text,gap:160}],350);
+  if(sig&&sig.aborted)throw new DOMException("Dibatalkan","AbortError");
   const want=gpuOn&&navigator.gpu?"webgpu":"wasm";
   if(!koko||kDev!==want){
+    if(onS)onS("Memuat model Kokoro-82M ("+want.toUpperCase()+")...",18);
     const m=await dynImp("https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/+esm");
     try{koko=await m.KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX",{dtype:want==="webgpu"?"fp32":"q8",device:want});kDev=want;}
     catch(e){koko=await m.KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX",{dtype:"q8",device:"wasm"});kDev="wasm";}
   }
-  const o=await koko.generate(res.text,{voice:vId}),b=ctx.createBuffer(1,o.audio.length,o.sampling_rate||24000);
-  b.copyToChannel(o.audio,0);const tb=trimSil(ctx,b);putCache(ck,tb);return tb;
+  const bs=[],gaps=[];
+  for(let i=0;i<segs.length;i++){
+    if(sig&&sig.aborted)throw new DOMException("Dibatalkan","AbortError");
+    const sg=segs[i],ck="K|"+vId+"|"+sg.t;
+    if(segCache.has(ck)){bs.push(segCache.get(ck));}
+    else{
+      if(onS)onS("Render Kokoro "+(i+1)+"/"+segs.length+"...",Math.round(22+((i+1)/segs.length)*43));
+      const o=await koko.generate(sg.t,{voice:vId}),b=ctx.createBuffer(1,o.audio.length,o.sampling_rate||24000);
+      b.copyToChannel(o.audio,0);putCache(ck,b);bs.push(b);
+    }
+    gaps.push(sg.gap||160);
+  }
+  return joinB(ctx,bs,gaps);
 }
 W.GVS.eng={VOICES,getCachedSrv,checkServer,setBrowserVoices:v=>bV=v,getBrowserVoices:()=>bV,stopBrowser,playBrowser,genEdge,genGemini,genPiper,genKokoro};
 W.GVS._ok.eng=1;
