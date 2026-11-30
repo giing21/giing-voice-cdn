@@ -1,7 +1,7 @@
 .gv-w{max-width:650px;margin:12px auto;padding:15px 15px 78px;font-family:system-ui,-apple-system,sans-serif;background:#fff;color:#0f172a;border:1px solid #e2e8f0;border-radius:14px;box-shadow:0 6px 20px rgba(15,23,42,.06);box-sizing:border-box}
 .gv-w *{box-sizing:border-box}
 .gv-hd{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
-.gv-hd h3{margin:0;font-size:17px}
+.gv-hd h1,.gv-hd h3{margin:0;font-size:17px}
 .gv-bg{font-size:11px;padding:4px 9px;border-radius:99px;background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;font-weight:700}
 .gv-ta{width:100%;min-height:112px;padding:10px;border:1px solid #cbd5e1;border-radius:10px;font-size:14px;line-height:1.5;font-family:inherit;resize:vertical}
 .gv-ta:focus{outline:none;border-color:#2563eb}
