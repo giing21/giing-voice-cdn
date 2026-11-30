@@ -67,7 +67,9 @@ function applyPost(c,lang){
     r(/([a-zA-Z])\s*\/\s*([a-zA-Z])/g,"$1 garis miring $2");
     r(/([a-zA-Z0-9])_([a-zA-Z0-9])/g,"$1 garis bawah $2");
   }
-  r(/\(([^)]+)\)/g,", $1, ");r(/([a-zA-Z])\s*:\s*/g,"$1: ");
+  r(/\(([^)]+)\)/g,", $1, ");
+  // Fix #1: Lewati token internal ⟦BR:...⟧ & ⟦PR:...⟧ agar tombol +Jeda tidak rusak spasi
+  r(/(⟦(?:BR|PR):)|([a-zA-Z])\s*:\s*/g,(m,tk,ch)=>tk?tk:(ch+": "));
   r(/,\s*,+/g,",");r(/,\s*([.!?])/g,"$1");r(/\s+([,.;:!?])/g,"$1");
   return{c:c.replace(/\s+/g," ").trim(),f};
 }
@@ -75,4 +77,3 @@ W.GVS.normExt={applyPre,applyPost};
 W.GVS._ok.n2=1;
 })(window);
 /* SELESAI: v6-n2.js */
-    
