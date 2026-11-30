@@ -15,7 +15,6 @@ const dynImp=u=>new Function("p","return import(p)")(u);
 try{if(!document.querySelector('link[href="'+BASE+'"]')){const l=document.createElement("link");l.rel="preconnect";l.href=BASE;l.crossOrigin="";document.head.appendChild(l);}}catch(e){}
 
 function baseUrl(u){u=(u||"").trim();if(!u||/hf\.space|USERNAME-ANDA/i.test(u))u=BASE;return u.replace(/\/(tts|health|gemini)\/?$/,"").replace(/\/$/,"");}
-// Manajemen RAM aman HP: batasi total cache segmen maksimal 120 detik audio
 function putCache(k,b){
   const dur=b&&b.duration?b.duration:5;
   if(dur>45)return;
@@ -137,7 +136,7 @@ async function genEdge(res,vid,cu,rt,pt,ctx,onS,cpuOn,antiBot,sig){
       const body=JSON.stringify({text:sg.t,voice:vUse,rate:rStr,pitch:pHz});
       let r=await postApi(url,body,sig);
       if(!r.ok&&r.status!==429&&r.status!==403)r=await postApi(url,body,sig);
-      if(!r.ok)throw new Error(r.status===429?"Batas antrean server tercapai, tunggu sebentar.":r.status===403?"Akses ditolak server (cek api/index.py).":"Server Edge-TTS kode "+r.status);
+      if(!r.ok)throw new Error(r.status===429?"Batas antrean server tercapai, tunggu sebentar.":r.status===403?"Akses ditolak server (cek api/index.py).":r.status===504?"Server suara sedang lambat, coba tekan Buat Suara lagi.":"Server Edge-TTS kode "+r.status);
       const decBuf=await ctx.decodeAudioData(await(await r.blob()).arrayBuffer());
       putCache(ck,decBuf);bs[i]=decBuf;
       done++;if(onS)onS("Render Edge HD "+(res.isDialog?"(Dialog) ":"")+done+"/"+segs.length+"...",Math.round(15+(done/segs.length)*50));
@@ -161,13 +160,15 @@ async function callGemOne(txt,vId,res,key,cu,ctx,sig){
   }
   putCache(ck,outBuf);return outBuf;
 }
+// Fix #1: Render per segmen juga untuk narasi panjang (anti terpotong batas 1500 karakter server)
 async function genGemini(res,vid,key,cu,ctx,onS,sig){
-  if(!res.isDialog)return trimSil(ctx,await callGemOne(res.text,vid||"Kore",res,key,cu,ctx,sig));
+  const segs=res.segs&&res.segs.length?res.segs:[{t:res.text,gap:200}];
+  if(!res.isDialog&&segs.length===1&&segs[0].t.length<=1350)return trimSil(ctx,await callGemOne(segs[0].t,vid||"Kore",res,key,cu,ctx,sig));
   const bs=[],gaps=[];
-  for(let i=0;i<res.segs.length;i++){
+  for(let i=0;i<segs.length;i++){
     if(sig&&sig.aborted)throw new DOMException("Dibatalkan","AbortError");
-    const sg=res.segs[i];if(onS)onS("Render Gemini Dialog "+(i+1)+"/"+res.segs.length+"...",Math.round(15+((i+1)/res.segs.length)*50));
-    bs.push(await callGemOne(sg.t,resVoice("gemini",res.lang,vid||"Kore",sg),res,key,cu,ctx,sig));gaps.push(sg.gap||220);
+    const sg=segs[i];if(onS)onS("Render Gemini "+(res.isDialog?"Dialog ":"")+(i+1)+"/"+segs.length+"...",Math.round(15+((i+1)/segs.length)*50));
+    bs.push(await callGemOne(sg.t,resVoice("gemini",res.lang,vid||"Kore",sg),res,key,cu,ctx,sig));gaps.push(sg.gap||200);
   }
   return joinB(ctx,bs,gaps);
 }
