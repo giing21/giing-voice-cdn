@@ -52,9 +52,9 @@ function mount(){
   const aiBar=document.querySelector("#gv-app .gv-ai");
   if(aiBar&&!$("gv-prv-box")){
     const dt=document.createElement("details");dt.id="gv-prv-box";dt.className="gv-prv";
-    dt.innerHTML='<summary>Pratinjau &amp; Edit Teks AI <span id="gv-prv-tag">(Otomatis)</span></summary>'+
-      '<textarea id="gv-prev" class="gv-pta" placeholder="Hasil koreksi AI tampil di sini. Anda bisa mengeditnya manual sebelum render..."></textarea>'+
-      '<div class="gv-phint">Mode Dialog Multi-Suara: tulis <b>[Host]: Halo!</b> lalu baris baru <b>[Tamu]: Hai!</b> (bisa juga Ardi/Gadis/Narator/Sistem).</div>';
+    dt.innerHTML='<summary>Pratinjau AI Copilot &amp; Edit Teks <span id="gv-prv-tag">(Otomatis)</span></summary>'+
+      '<textarea id="gv-prev" class="gv-pta" placeholder="Hasil koreksi AI Copilot tampil di sini. Edit manual otomatis disimpan ke memori AI..."></textarea>'+
+      '<div class="gv-phint">Dialog Multi-Suara: tulis <b>[Host]: Halo!</b> lalu baris baru <b>[Tamu]: Hai!</b> · Copilot otomatis membenahi kata kurang huruf (hrus, mlas, kureng, btuh).</div>';
     aiBar.parentNode.insertBefore(dt,aiBar.nextSibling);
   }
   const lg=$("gv-lang");
@@ -96,12 +96,22 @@ function setPerf(fps,useGpu){
 W.GVS.ui={mount,toast,setLoad,setPerf};
 })(window);
 
-/* === 8: Koordinator Utama, Anti-Stale Download & Kamus Auto-Belajar === */
+/* === 8: Koordinator Utama, Anti-Silent-Fail & Auto-Save Copilot === */
 (function(W){"use strict";
 function init(){
-  const $=id=>document.getElementById(id),st=$("gv-st");
-  if(!st||!W.GVS||!W.GVS.ai||!W.GVS.eng||!W.GVS.dsp||!W.GVS.mp3||!W.GVS.ui)return;
-  const {ai:AI,eng:ENG,dsp:DSP,mp3:MP3,ui:UI}=W.GVS,MEM=AI.mem,KB=AI.kb,VDB=W.GVS.vdb;
+  const $=id=>document.getElementById(id),st=$("gv-st"),bg=$("gv-badge");
+  if(!st)return;
+  const g=W.GVS||{},miss=[];
+  if(!g.lex)miss.push("gvs-lex.js");
+  if(!g.ai)miss.push("gvs-ai.js");
+  if(!g.eng||!g.dsp||!g.mp3)miss.push("gvs-audio.js");
+  if(!g.ui)miss.push("gvs-app.js");
+  if(miss.length){
+    if(bg)bg.textContent="Modul Belum Lengkap";
+    st.textContent="Gagal memuat file CDN: "+miss.join(", ")+". Pastikan file ada di GitHub tanpa tag <script>.";
+    return;
+  }
+  const {ai:AI,eng:ENG,dsp:DSP,mp3:MP3,ui:UI}=g,MEM=AI.mem,KB=AI.kb,VDB=g.vdb;
   UI.mount();
 
   let outEl=$("gv-out");
@@ -112,7 +122,7 @@ function init(){
     db.className="gv-b gv-b3";db.textContent="Download MP3 HD";acts.appendChild(db);
   }
 
-  const e={t:$("gv-txt"),bg:$("gv-badge"),iL:$("gv-i-lang"),iT:$("gv-i-type"),iF:$("gv-i-fix"),iM:$("gv-i-ms"),
+  const e={t:$("gv-txt"),bg,iL:$("gv-i-lang"),iT:$("gv-i-type"),iF:$("gv-i-fix"),iM:$("gv-i-ms"),
     prv:$("gv-prev"),ptg:$("gv-prv-tag"),eng:$("gv-eng"),lg:$("gv-lang"),vc:$("gv-voice"),gk:$("gv-gkey"),eu:$("gv-eurl"),
     rt:$("gv-rt"),rtV:$("gv-rt-v"),pt:$("gv-pt"),ptV:$("gv-pt-v"),tn:$("gv-tune"),
     sy:$("gv-style"),pw:$("gv-pw"),pwV:$("gv-pw-v"),vb:$("gv-vb"),vbV:$("gv-vb-v"),
@@ -150,8 +160,9 @@ function init(){
     if(pv&&[...e.vc.options].some(o=>o.value===pv))e.vc.value=pv;
   }
   async function ping(){
-    e.bg.textContent="Cek Server...";const d=await ENG.checkServer(e.eu.value);
-    e.bg.textContent=d&&d.edge?(d.gemini_ready?"Edge + Gemini HD Aktif":"Edge-TTS HD Aktif"):"Mode Cadangan";
+    e.bg.textContent="Cek Server...";
+    const d=await ENG.checkServer(e.eu.value);
+    e.bg.textContent=d&&d.edge?(d.gemini_ready?"Edge + Gemini HD Aktif":"Edge-TTS HD Aktif"):"Siap (Server Standby)";
   }
   function triggerDL(){
     if(!lastUrl)return;
@@ -167,8 +178,11 @@ function init(){
       return null;
     }
     const r=AI.analyze(raw,e.au.checked,e.nb.checked,e.sy.value);lastRes=r;
-    e.iL.textContent=r.langName;e.iT.textContent=r.type.name;e.iF.textContent=r.fixes+" koreksi";e.iM.textContent=r.ms+" ms";
-    if(e.prv&&!prevEd){e.prv.value=r.previewText;e.ptg.textContent=r.isDialog?"(Mode Dialog Multi-Suara)":"(Otomatis)";}
+    const cpN=(r.cpFixes&&r.cpFixes.length)||0;
+    e.iL.textContent=r.langName;e.iT.textContent=r.type.name;
+    e.iF.textContent=r.fixes+" koreksi"+(cpN?" ("+cpN+" Copilot)":"");
+    e.iM.textContent=r.ms+" ms";
+    if(e.prv&&!prevEd){e.prv.value=r.previewText;e.ptg.textContent=r.isDialog?"(Mode Dialog Multi-Suara)":(cpN?"(Copilot Aktif)":"(Otomatis)");}
     if(upd&&(e.au.checked||e.sy.value!=="auto")){
       e.rt.value=r.rate;e.pt.value=r.pitch;e.pw.value=r.power;e.vb.value=r.vibra;
       if(e.sy.value!=="auto")e.tn.value=r.tune;syncLabels();
@@ -225,7 +239,7 @@ function init(){
     if(e.prv){e.prv.value="";e.ptg.textContent="(Otomatis)";}
     e.eng.value="edge";fillV();e.sy.value="auto";e.tn.value="off";e.rt.value=1;e.pt.value=1;e.pw.value=1.03;e.vb.value=0.22;
     syncLabels();renderHist();runAI(true);
-    st.textContent="Memori sesi direset (Kamus Auto-Belajar tetap aman tersimpan).";UI.toast("Memori sesi berhasil direset!");
+    st.textContent="Memori sesi direset (Memori AI Copilot tetap aman tersimpan).";UI.toast("Memori sesi berhasil direset!");
   });
   if(e.prv)e.prv.oninput=()=>{prevEd=true;markTxt();e.ptg.textContent="(Diedit Manual)";};
   [e.rt,e.pt].forEach(x=>x.oninput=()=>{
@@ -260,12 +274,15 @@ function init(){
     clearTimeout(aiT);aiT=setTimeout(()=>runAI(true),180);
     clearTimeout(vT);
     if(VDB)vT=setTimeout(()=>{
-      const rv=e.t.value;if(!lastRes||rv.trim().length<10)return;
+      const rv=e.t.value;if(!lastRes||rv.trim().length<8)return;
       const safe=/[\s.!?,;]$/.test(rv)?rv:rv.replace(/\S+$/,"");
-      if(safe.trim().length<6)return;
-      const lr=VDB.learn(safe,lastRes.previewText,"",lastRes.ctxDomain,lastRes.lang);
-      if(lr.added>0)renderHist();
-    },2000);
+      if(safe.trim().length<4)return;
+      const lr=VDB.learn(safe,lastRes.previewText,"",lastRes.ctxDomain,lastRes.lang,lastRes.cpFixes);
+      if(lr.added>0||lr.cpSaved>0){
+        renderHist();
+        if(lr.cpSaved>0)UI.toast("Auto-Save: "+lr.cpSaved+" kosakata Copilot disimpan!");
+      }
+    },1800);
   };
   e.pl.onclick=async()=>{
     if(isBusy)return;
@@ -275,7 +292,7 @@ function init(){
     const m=e.eng.value,rt=+e.rt.value||1,pt=+e.pt.value||1;
     KB.learn(e.t.value.trim(),r.ctxDomain);
     if(VDB){
-      const lr=VDB.learn(e.t.value.trim(),autoPrv,edPrv,r.ctxDomain,r.lang);
+      const lr=VDB.learn(e.t.value.trim(),autoPrv,edPrv,r.ctxDomain,r.lang,r.cpFixes);
       if(lr.taught>0)UI.toast("AI mempelajari "+lr.taught+" lafal baru otomatis!");
     }
     MEM.pushHist({txt:e.t.value.trim(),tp:r.type.name,eng:m,lg:e.lg.value,vc:e.vc.value,sy:e.sy.value,rt,pt,pw:+e.pw.value,vb:+e.vb.value});renderHist();
@@ -303,14 +320,4 @@ function init(){
     if(isBusy)return;const f=this.files&&this.files[0];if(!f)return;
     if(f.size>15*1024*1024){this.value="";return UI.toast("Maksimal ukuran file audio 15 MB!");}
     isBusy=true;try{
-      UI.setLoad(28,true);st.textContent="Membaca vokal...";
-      const buf=await DSP.getCtx().decodeAudioData((await f.arrayBuffer()).slice(0));
-      if(buf.duration>300){UI.setLoad(0,false);st.textContent="Durasi terlalu panjang (> 5 menit).";UI.toast("Maksimal durasi 5 menit!");isBusy=false;return;}
-      await outAudio(buf,"Upload vokal","mic",true);
-    }catch(x){UI.setLoad(0,false);st.textContent="Format audio tidak didukung.";}
-    isBusy=false;
-  };
-  e.uB.onchange=async function(){
-    const f=this.files&&this.files[0];if(!f)return;
-    if(f.size>15*1024*1024){this.value="";return UI.toast("Maksimal ukuran BGM 15 MB!");}
-    try{await DSP.loadBGM(
+      UI.setLoad(28,true);st.textCo
