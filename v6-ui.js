@@ -63,7 +63,7 @@ async function encode(buf,cpuOn,onP){
 }
 W.GVS.mp3={encode};
 
-/* Smooth FPS UI, Bar Cepat Dialog, Tombol Bersihkan, Tes & Hapus BGM */
+/* Smooth VSync FPS UI, Bar Cepat Dialog, Tombol Bersihkan, Tes & Hapus BGM */
 let raf=0,targetFps=60,curP=0,tgtP=0,uBusy=false,gpuOn=true,tTimer=null,fCnt=0,fLast=0,lastDraw=0,ph=0,hasGpu=false;
 try{const tc=document.createElement("canvas");hasGpu=!!(navigator.gpu||tc.getContext("webgl2")||tc.getContext("webgl"));}catch(e){}
 function toast(msg){
@@ -77,14 +77,18 @@ function drawWave(active){
   for(let x=0;x<=w;x+=5){const y=(h/2)+Math.sin(x*0.06+ph)*amp*Math.sin((x/w)*Math.PI);x===0?c2.moveTo(x,y):c2.lineTo(x,y);}
   c2.stroke();
 }
+// Fix #5: Sinkron penuh ke VSync layar di mode 60/120 FPS (hanya membatasi di Hemat 30 FPS)
 function wakeLoop(){
   if(raf)return;fLast=performance.now();fCnt=0;lastDraw=0;
   const pf=document.getElementById("gv-pf"),ft=document.getElementById("gv-fps-txt");
   function step(now){
-    const minDt=targetFps>=120?0:(1000/targetFps)-1.5;
-    if(now-lastDraw>=minDt){
+    const minDt=targetFps<=30?28:0;
+    if(!minDt||now-lastDraw>=minDt){
       lastDraw=now;fCnt++;
-      if(now-fLast>=500){const fps=Math.round((fCnt*1000)/(now-fLast));fCnt=0;fLast=now;if(ft)ft.textContent=fps+" FPS"+(gpuOn&&hasGpu?" · GPU":" · CPU");}
+      if(now-fLast>=500){
+        const rawFps=Math.round((fCnt*1000)/(now-fLast)),fps=targetFps===60?Math.min(60,rawFps):rawFps;
+        fCnt=0;fLast=now;if(ft)ft.textContent=fps+" FPS"+(gpuOn&&hasGpu?" · GPU":" · CPU");
+      }
       curP+=(tgtP-curP)*0.22;if(Math.abs(tgtP-curP)<0.2)curP=tgtP;
       if(pf)pf.style.transform="scaleX("+(curP/100).toFixed(4)+")";
       ph+=uBusy?0.24:0.08;drawWave(uBusy);
