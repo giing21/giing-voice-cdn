@@ -118,7 +118,6 @@ function reasonCl(c,lang,st){
   return{c,f};
 }
 const RM={xslow:-0.3,slow:-0.2,fast:0.18,xfast:0.3};
-// Pecah aman kalimat tunggal > 580 karakter di koma/spasi (anti terpotong batas server 1800 karakter)
 function splitLong(s,max){
   if(s.length<=max)return[s];
   const out=[];let rest=s.trim();
@@ -135,9 +134,9 @@ function splitLong(s,max){
 function mkSegs(items,gap){
   const segs=[],bSegs=[];
   items.forEach(o=>{
-    o.t.split(/(⟦BR:\d+⟧|⟦PR:[a-z]+\|[^⟧]+⟧)/).filter(Boolean).forEach(pt=>{
-      const bm=pt.match(/^⟦BR:(\d+)⟧$/);if(bm){if(segs.length){segs[segs.length-1].gap=+bm[1];segs[segs.length-1].brk=1;}return;}
-      const pm=pt.match(/^⟦PR:([a-z]+)\|([^⟧]+)⟧$/),rawTx=(pm?pm[2]:pt).trim(),rm=pm?(RM[pm[1]]||0):0;if(!rawTx)return;
+    o.t.split(/(⟦BR:\s*\d+⟧|⟦PR:\s*[a-z]+\|[^⟧]+⟧)/).filter(Boolean).forEach(pt=>{
+      const bm=pt.match(/^⟦BR:\s*(\d+)⟧$/);if(bm){if(segs.length){segs[segs.length-1].gap=+bm[1];segs[segs.length-1].brk=1;}return;}
+      const pm=pt.match(/^⟦PR:\s*([a-z]+)\|([^⟧]+)⟧$/),rawTx=(pm?pm[2]:pt).trim(),rm=pm?(RM[pm[1]]||0):0;if(!rawTx)return;
       const dr=+((o.dr||0)+rm).toFixed(2),dp=+(o.dp||0).toFixed(2),gd=o.gd||0,gp=(o.spk?Math.max(gap,210):140)+gd;
       splitLong(rawTx,580).forEach(tx=>{
         bSegs.push({t:tx,dr,dp,gap:gp,spk:o.spk||"",gen:o.gen||""});
@@ -149,7 +148,7 @@ function mkSegs(items,gap){
   });
   return{segs,bSegs};
 }
-function cleanPrv(s){return s.replace(/⟦EM:[A-Z]⟧/g,"").replace(/⟦BR:(\d+)⟧/g,"[jeda $1ms]").replace(/⟦PR:[a-z]+\|([^⟧]+)⟧/g,"$1").replace(/\s+/g," ").trim();}
+function cleanPrv(s){return s.replace(/⟦EM:[A-Z]⟧/g,"").replace(/⟦BR:\s*(\d+)⟧/g,"[jeda $1ms]").replace(/⟦PR:\s*[a-z]+\|([^⟧]+)⟧/g,"$1").replace(/\s+/g," ").trim();}
 function analyze(raw,fixOn,antiBot,forced){
   const t0=performance.now(),mp=ls("gvs_mem2").p||{},VDB=W.GVS.vdb,CP=W.GVS.copilot;
   const ck=raw+"|"+(fixOn?1:0)+"|"+(forced||"auto")+"|"+(mp.rOff||0)+"|"+(mp.pOff||0)+"|"+(VDB?VDB.ver():0);
