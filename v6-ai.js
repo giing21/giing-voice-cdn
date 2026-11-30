@@ -118,17 +118,33 @@ function reasonCl(c,lang,st){
   return{c,f};
 }
 const RM={xslow:-0.3,slow:-0.2,fast:0.18,xfast:0.3};
+// Pecah aman kalimat tunggal > 580 karakter di koma/spasi (anti terpotong batas server 1800 karakter)
+function splitLong(s,max){
+  if(s.length<=max)return[s];
+  const out=[];let rest=s.trim();
+  while(rest.length>max){
+    let cut=rest.lastIndexOf(",",max);
+    if(cut<max*0.5)cut=rest.lastIndexOf(" ",max);
+    if(cut<max*0.3)cut=max;
+    out.push(rest.slice(0,cut+1).trim());
+    rest=rest.slice(cut+1).trim();
+  }
+  if(rest)out.push(rest);
+  return out;
+}
 function mkSegs(items,gap){
   const segs=[],bSegs=[];
   items.forEach(o=>{
     o.t.split(/(⟦BR:\d+⟧|⟦PR:[a-z]+\|[^⟧]+⟧)/).filter(Boolean).forEach(pt=>{
       const bm=pt.match(/^⟦BR:(\d+)⟧$/);if(bm){if(segs.length){segs[segs.length-1].gap=+bm[1];segs[segs.length-1].brk=1;}return;}
-      const pm=pt.match(/^⟦PR:([a-z]+)\|([^⟧]+)⟧$/),tx=(pm?pm[2]:pt).trim(),rm=pm?(RM[pm[1]]||0):0;if(!tx)return;
+      const pm=pt.match(/^⟦PR:([a-z]+)\|([^⟧]+)⟧$/),rawTx=(pm?pm[2]:pt).trim(),rm=pm?(RM[pm[1]]||0):0;if(!rawTx)return;
       const dr=+((o.dr||0)+rm).toFixed(2),dp=+(o.dp||0).toFixed(2),gd=o.gd||0,gp=(o.spk?Math.max(gap,210):140)+gd;
-      bSegs.push({t:tx,dr,dp,gap:gp,spk:o.spk||"",gen:o.gen||""});
-      const ls=segs[segs.length-1];
-      if(ls&&!ls.brk&&ls.spk===(o.spk||"")&&ls.dr===dr&&ls.dp===dp&&ls.gd===0&&gd===0&&(ls.t.length+tx.length)<650)ls.t+=" "+tx;
-      else segs.push({t:tx,dr,dp,gap:gp,gd,brk:0,spk:o.spk||"",gen:o.gen||""});
+      splitLong(rawTx,580).forEach(tx=>{
+        bSegs.push({t:tx,dr,dp,gap:gp,spk:o.spk||"",gen:o.gen||""});
+        const ls=segs[segs.length-1];
+        if(ls&&!ls.brk&&ls.spk===(o.spk||"")&&ls.dr===dr&&ls.dp===dp&&ls.gd===0&&gd===0&&(ls.t.length+tx.length)<620)ls.t+=" "+tx;
+        else segs.push({t:tx,dr,dp,gap:gp,gd,brk:0,spk:o.spk||"",gen:o.gen||""});
+      });
     });
   });
   return{segs,bSegs};
@@ -202,4 +218,3 @@ W.GVS.ai={LMAP,STYLES,analyze,fromEdited,mem,kb};
 W.GVS._ok.ai=1;
 })(window);
 /* SELESAI: v6-ai.js */
-  
