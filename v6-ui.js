@@ -2,8 +2,19 @@
 (function(W){"use strict";
 W.GVS=W.GVS||{};W.GVS._ok=W.GVS._ok||{};
 
-/* Encoder MP3 192 kbps (Worker Multi-Core + Smooth Async + Fallback WAV) */
+/* Encoder MP3 192 kbps + Lazy-Load lame.min.js (hemat 160 KB saat buka halaman!) */
 const LAME="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js";
+let lameP=null;
+function loadLame(){
+  if(W.lamejs)return Promise.resolve(true);
+  if(lameP)return lameP;
+  lameP=new Promise(res=>{
+    const sc=document.createElement("script");sc.src=LAME;
+    sc.onload=()=>res(!!W.lamejs);sc.onerror=()=>res(false);
+    document.head.appendChild(sc);
+  });
+  return lameP;
+}
 function f2i(f){const o=new Int16Array(f.length);for(let i=0;i<f.length;i++){const s=Math.max(-1,Math.min(1,f[i]));o[i]=s<0?s*32768:s*32767;}return o;}
 function u8(d){return new Uint8Array(d.buffer,d.byteOffset,d.byteLength);}
 function makeWav(L,R,ch,sr){
@@ -47,11 +58,12 @@ async function encode(buf,cpuOn,onP){
   const ch=Math.min(2,buf.numberOfChannels),sr=buf.sampleRate,br=sr>=32000?192:128;
   const L=f2i(buf.getChannelData(0)),R=ch>1?f2i(buf.getChannelData(1)):null;
   if(cpuOn&&W.Worker&&W.Blob){try{const r=await encWorker(L,R,ch,sr,br,onP);if(r.blob.size>400)return r;}catch(e){}}
+  await loadLame();
   return await encAsync(L,R,ch,sr,br,onP);
 }
 W.GVS.mp3={encode};
 
-/* Smooth FPS UI, Bar Cepat Dialog, Penghitung Durasi & Tombol Tes Suara */
+/* Smooth FPS UI, Bar Cepat Dialog, Tombol Tes & Hapus BGM */
 let raf=0,targetFps=60,curP=0,tgtP=0,uBusy=false,gpuOn=true,tTimer=null,fCnt=0,fLast=0,lastDraw=0,ph=0,hasGpu=false;
 try{const tc=document.createElement("canvas");hasGpu=!!(navigator.gpu||tc.getContext("webgl2")||tc.getContext("webgl"));}catch(e){}
 function toast(msg){
@@ -86,7 +98,7 @@ function mountUI(){
   const $=id=>document.getElementById(id),AI=W.GVS.ai;
   if(!$("gv-u6-css")){
     const st=document.createElement("style");st.id="gv-u6-css";
-    st.textContent=".gv-tbar{display:flex;justify-content:space-between;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:6px}.gv-tgrp{display:flex;gap:4px;flex-wrap:wrap}.gv-tbtn{background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;border-radius:6px;padding:3px 7px;font-size:10px;font-weight:700;cursor:pointer}.gv-tbtn:active{transform:scale(.95)}.gv-cnt{font-size:10px;color:#64748b;font-weight:700}.gv-vrow{display:flex;gap:5px;align-items:stretch}.gv-vrow select{flex:1;min-width:0}.gv-tst{background:#0284c7;color:#fff;border:none;border-radius:8px;padding:0 10px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap}.gv-tst:disabled{opacity:.45}.gv-sh{background:#0284c7!important;border:none;cursor:pointer;margin-left:6px}";
+    st.textContent="#gv-app{padding-bottom:96px}.gv-tbar{display:flex;justify-content:space-between;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:6px}.gv-tgrp{display:flex;gap:4px;flex-wrap:wrap}.gv-tbtn{background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;border-radius:6px;padding:3px 7px;font-size:10px;font-weight:700;cursor:pointer}.gv-tbtn:active{transform:scale(.95)}.gv-cnt{font-size:10px;color:#64748b;font-weight:700}.gv-vrow{display:flex;gap:5px;align-items:stretch}.gv-vrow select{flex:1;min-width:0}.gv-tst{background:#0284c7;color:#fff;border:none;border-radius:8px;padding:0 10px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap}.gv-tst:disabled{opacity:.45}.gv-sh{background:#0284c7!important;border:none;cursor:pointer;margin-left:6px}";
     document.head.appendChild(st);
   }
   const ta=$("gv-txt");
@@ -101,6 +113,14 @@ function mountUI(){
     vc.parentNode.insertBefore(wr,vc);wr.appendChild(vc);
     const bt=document.createElement("button");bt.type="button";bt.id="gv-tst";bt.className="gv-tst";bt.textContent="Tes";
     wr.appendChild(bt);
+  }
+  const uB=$("gv-up-b");
+  if(uB&&!$("gv-bgm-clr")){
+    const lb=uB.previousElementSibling;
+    if(lb){
+      const bc=document.createElement("button");bc.type="button";bc.id="gv-bgm-clr";bc.className="gv-mbtn";
+      bc.textContent="Hapus BGM";bc.style.display="none";lb.appendChild(bc);
+    }
   }
   const aiBar=document.querySelector("#gv-app .gv-ai");
   if(aiBar&&!$("gv-prv-box")){
