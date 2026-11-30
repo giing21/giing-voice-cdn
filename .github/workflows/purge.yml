@@ -1,0 +1,20 @@
+name: Auto Purge jsDelivr
+on:
+  push:
+    branches: [main]
+    paths:
+      - '*.js'
+      - '*.css'
+
+jobs:
+  purge:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Purge Semua File & Paket Combine jsDelivr
+        run: |
+          BASE="https://purge.jsdelivr.net/gh/giing21/giing-voice-cdn@main"
+          for f in gvs.css v6-lex.js v6-n1.js v6-n2.js v6-n3.js v6-n4.js v6-vdb.js v6-cp.js v6-ai.js v6-eng.js v6-dsp.js v6-ui.js v6-app.js; do
+            curl -sS -o /dev/null "$BASE/$f"
+          done
+          curl -sS -o /dev/null "https://purge.jsdelivr.net/combine/gh/giing21/giing-voice-cdn@main/v6-lex.js,gh/giing21/giing-voice-cdn@main/v6-n1.js,gh/giing21/giing-voice-cdn@main/v6-n2.js,gh/giing21/giing-voice-cdn@main/v6-n3.js,gh/giing21/giing-voice-cdn@main/v6-n4.js,gh/giing21/giing-voice-cdn@main/v6-vdb.js,gh/giing21/giing-voice-cdn@main/v6-cp.js,gh/giing21/giing-voice-cdn@main/v6-ai.js,gh/giing21/giing-voice-cdn@main/v6-eng.js,gh/giing21/giing-voice-cdn@main/v6-dsp.js,gh/giing21/giing-voice-cdn@main/v6-ui.js,gh/giing21/giing-voice-cdn@main/v6-app.js"
+          
