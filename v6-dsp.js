@@ -40,15 +40,15 @@ function addG(inp,out,nrm,win,pos,rat,amp){
     out[o]+=(inp[i0]*(1-fr)+inp[i0+1]*fr)*w*amp;nrm[o]+=w*amp;
   }
 }
-// Real Pitch-Quantized Auto-Tune (Soft Pop, Stereo Studio Harmonizer, Hard C3 Robot)
-function applyAutoTune(buf,mode){
+// Async Chunked Auto-Tune: beri napas UI tiap 80 blok agar upload 2-5 menit tetap 60 FPS tanpa freeze
+async function applyAutoTune(buf,mode,onP){
   if(!mode||mode==="off")return buf;
   const sr=buf.sampleRate,len=buf.length,inp=buf.getChannelData(0);
   const W=Math.max(256,Math.floor(sr*0.036)&~1),hop=W>>1,win=new Float32Array(W);
   for(let j=0;j<W;j++)win[j]=0.5*(1-Math.cos(2*Math.PI*j/(W-1)));
   const oL=new Float32Array(len),oR=new Float32Array(len),nL=new Float32Array(len),nR=new Float32Array(len);
   const sc=mode==="robot"?C_ROB:C_MAJ,str=mode==="robot"?1.0:(mode==="studio"?0.88:0.68),smK=mode==="robot"?1.0:0.48;
-  let sm=1.0;
+  let sm=1.0,hops=0;
   for(let pos=0;pos<len;pos+=hop){
     const f0=estF0(inp,Math.max(0,pos-(W>>1)),W,sr);
     let r=1.0;
@@ -64,9 +64,9 @@ function applyAutoTune(buf,mode){
     }else{
       addG(inp,oL,nL,win,pos,sm,1.0);addG(inp,oR,nR,win,pos,sm,1.0);
     }
+    if(++hops%80===0){if(onP)onP(Math.round((pos/len)*100));await new Promise(rs=>setTimeout(rs,0));}
   }
-  const out=getCtx().createBuffer(2,len,sr),dL=out.getChannelData(0),dR=out.getChannelData(1);
-  const wC3=2*Math.PI*130.81/sr;
+  const out=getCtx().createBuffer(2,len,sr),dL=out.getChannelData(0),dR=out.getChannelData(1),wC3=2*Math.PI*130.81/sr;
   for(let i=0;i<len;i++){
     let vL=nL[i]>1e-4?oL[i]/nL[i]:inp[i],vR=nR[i]>1e-4?oR[i]/nR[i]:inp[i];
     if(mode==="robot"){
@@ -98,7 +98,6 @@ function mkKw(sr){
   return[s1,s2];
 }
 function bq(x,f){const y=f.b0*x+f.z1;f.z1=f.b1*x-f.a1*y+f.z2;f.z2=f.b2*x-f.a2*y;return y;}
-// Fast 2x Stride K-Weighted LUFS (ITU-R BS.1770) — 2x lebih cepat di HP pengunjung
 function measureLUFS(buf){
   const sr=buf.sampleRate,len=buf.length,ch=buf.numberOfChannels,effSr=sr/2,hop=Math.max(1,Math.floor(effSr*0.1));
   const c0=buf.getChannelData(0),c1=ch>1?buf.getChannelData(1):null,f0=mkKw(effSr),f1=c1?mkKw(effSr):null,hops=[];
@@ -131,7 +130,7 @@ function applyMaster(buf,curLufs,target){
 async function renderDSP(rawBuf,opt){
   const inSr=rawBuf.sampleRate,outSr=44100,outLen=Math.max(1,Math.ceil(rawBuf.duration*outSr));
   const isMic=opt.source==="mic",needVad=(isMic&&opt.game)||(bgmBuf&&opt.bgmVol>0),prep=needVad?fastVAD(rawBuf,isMic&&opt.game):{buffer:rawBuf,vad:null,win:1};
-  const tuned=(opt.tune&&opt.tune!=="off")?applyAutoTune(prep.buffer,opt.tune):prep.buffer;
+  const tuned=(opt.tune&&opt.tune!=="off")?await applyAutoTune(prep.buffer,opt.tune,opt.onTuneP):prep.buffer;
   const off=new OfflineAudioContext(2,outLen,outSr),src=off.createBufferSource();src.buffer=tuned;
   let node=src;const pwr=Math.max(0.85,Math.min(1.3,opt.power||1.03)),vib=Math.max(0,Math.min(1,opt.vibra||0.22)),eq=EQP[opt.profile]||EQP.normal;
   if(opt.game||opt.noBot||opt.tune!=="off"){
